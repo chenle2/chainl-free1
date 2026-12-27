@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>策略验证与资金拆分 · ChainL</title>
+<style>
+*{box-sizing:border-box}body{--bg:#f0f4f6;--paper:#fff;--ink:#10293b;--muted:#476072;--line:#d8e1e7;--link:#135c86;--good:#086851;--bad:#a73333;--selected:#e0f2ef;--bar:#197b73;margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}header{background:#102638;color:#fff}a{color:var(--link);text-underline-offset:4px}header a{color:#d6f3f5}header strong{letter-spacing:.02em;font-size:18px}header nav{gap:20px}
+main,header>div{max-width:1260px;margin:auto;padding:20px clamp(12px,3vw,36px)}header>div{padding-block:12px}
+.row,nav,.choices,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row,header>div{justify-content:space-between}
+h1,h2,h3,p{margin:0}h1{font-size:25px;line-height:1.4}h2{font-size:18px}h3{font-size:15px}p,small,.note{color:var(--muted)}b{font-weight:620}
+#headline{margin-bottom:18px}.tabs{margin-bottom:12px;border-bottom:1px solid var(--line)}
+button,select{background:var(--paper);color:var(--ink);font:inherit;min-height:38px;min-width:0;max-width:100%;border:1px solid #aabdc7;border-radius:5px;padding:5px 10px;cursor:pointer}
+button:hover{background:var(--selected)}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #d38b15;outline-offset:2px}
+.tabs button{background:transparent;border:none;color:var(--muted);border-bottom:3px solid transparent;border-radius:0;padding-inline:12px;font-weight:600}.tabs button[aria-pressed=true]{color:var(--good);border-bottom-color:currentColor}
+.choices{gap:12px;margin:8px 0 12px}.choices label, .time{display:grid;gap:2px;font-size:12px;color:var(--muted);min-width:0}
+select{font-size:14px}.wide{min-width:180px}
+.panel{background:var(--paper);border-radius:10px;padding:clamp(12px,2vw,22px);margin-top:14px;border:1px solid var(--line);box-shadow:0 2px 6px #14293806}
+.facts{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}.facts>div{display:grid;gap:3px}.facts strong{font-size:clamp(17px,2.1vw,23px);font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.table{overflow:auto;margin:12px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:10px 12px;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:12px;font-weight:500;background:var(--bg)}
+td:first-child,th:first-child{text-align:left}tr:last-child td{border:0}tr.selected{background:var(--selected)}
+td button{font-weight:600;color:var(--link);padding:4px 0;border:0;background:transparent}td button:hover{text-decoration:underline}td .track{height:5px;min-width:112px;background:#8daab425;margin-top:3px;border-radius:5px;overflow:hidden}
+.track span{display:block;height:100%;background:var(--bar);border-radius:5px}
+.positive{color:var(--good)}.negative,#failure{color:var(--bad)}.em{font-weight:650}
+.details{background:var(--bg);border-radius:7px;padding:12px 16px;margin-top:12px}
+.details td,.details th{padding-block:7px}.details .table{margin-bottom:0}
+#status{min-height:24px}#failure{margin:12px 0}#export{font-size:13px}#explain{margin-top:14px}
+summary{font-size:15px;font-weight:620;cursor:pointer}
+@media(max-width:650px){.facts{grid-template-columns:1fr;gap:8px}.facts>div{grid-template-columns:1fr auto;align-items:center}.facts small{grid-column:1/-1}.choices label{flex:1;min-width:140px}.choices label.wide{flex-basis:100%}.tabs{gap:3px}.tabs button{padding:8px}.time{width:100%}h1{font-size:21px}th,td{padding:8px 9px}button,select{min-height:44px;font-size:16px}td button{font-size:14px}.panel{margin-top:10px}.details{padding:11px}.track{max-width:130px}}
+@media(prefers-color-scheme:dark){body{--bg:#101d24;--paper:#172833;--ink:#ecf4fa;--muted:#aec3d0;--line:#364a57;--link:#8cd5fb;--good:#7be1c1;--bad:#ff9d97;--selected:#1b3d40;--bar:#58bcae}button,select{border-color:#527080;color-scheme:dark}}
+</style>
+</head>
+<body>
+<header><div class="row"><strong>ChainL</strong><nav><a href="/losses">逐笔复盘</a><a href="/">监控面板</a></nav></div></header>
+<main>
+<div id="headline" class="row">
+<div><h1>策略验证与资金拆分</h1><p>币安永续合约 · 模拟账本 · 金额单位 USDT</p></div>
+<div class="row"><label class="time">复核截止时间（北京时间）<select id="stamp"></select></label><button type="button" id="reload">更新</button><a id="export" hidden>导出数据</a></div>
+</div>
+<nav class="tabs" aria-label="比较内容">
+<button type="button" data-view="past" aria-pressed="true">历史压力</button>
+<button type="button" data-view="source" aria-pressed="false">资金拆分</button>
+<button type="button" data-view="now" aria-pressed="false">前向模拟</button>
+</nav>
+<p id="failure" role="alert" hidden></p>
+<div id="controls" class="choices" hidden>
+<label class="wide" id="historyControl">回放区间与初始资金<select id="period">
+<option value="连续">四年 · 连续资金</option><option value="年度">四年 · 每年重置</option><option value="月度">四年 · 每月重置</option>
+<option value="递补">四年 · 末年替换 LAB</option><option value="2022">2022 · 早期压力</option>
+<option value="2023">2023 年</option><option value="2024">2024 年</option><option value="2025">2025 年</option>
+<option value="2026">2026 年至 12 月 24 日</option><option value="2026-alt">2026 · 替换 LAB</option>
+</select></label>
+<label class="wide" id="testControl" hidden>模拟组<select id="test"></select></label>
+<label>持仓金额<select id="capital"><option value="0">固定上限</option><option value="1">按净值复投</option></select></label>
+<label id="delayControl" hidden>成交延迟<select id="delay"></select></label>
+</div>
+<p id="status" role="status" aria-live="polite">正在核对研究记录…</p>
+<section id="content" hidden>
+<div class="panel">
+<div class="row"><h2 id="title"></h2><small id="units"></small></div>
+<div class="facts" id="facts"></div>
+<div class="table"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<p id="notice"></p>
+<div id="extra" class="details" hidden></div>
+</div>
+<div class="panel" id="evidence"><h2>检验范围</h2><p id="quality"></p>
+<details id="explain"><summary>核算口径</summary>
+<p>每个账户初始 10,000 USDT。按可平仓净值计算每小时净收益，包含等待、成交支出、资金费和预估平仓成本。固定上限使用可用权益与 10,000 中的较小值，按净值复投使用当时可用权益。组合名义预算为可用金额的 98%。</p>
+<p>历史主区间为 2023 年 1 月 1 日至 2026 年 12 月 24 日，按 UTC 自然日核算。各路径按月轮换合约。每小时新信号只使用至少提前一小时结束的数据。空头调权使用近一天的合约成交量与未平仓量之比。</p>
+<p>历史压力按每笔 7.5 个基点手续费、2 个基点基础滑点和成交冲击模拟，单分钟同方向参与量上限为 1%。历史列表保留原月末退出规则。2022 年曾用于研究，部分月份大户持仓记录缺失。</p>
+<p>每小时对比按同一组的启动相位和成交延迟求平均，极端损失取各路径中的最不利值。连续资金跨年承接。重置资金的回撤按每次重置之间的最大值统计。</p>
+<p>前向模拟使用各组独立的决策及成交口径，重复账户仅用作对照。尚未到完整观察期时，按已结束的全部小时计，包含尚未轮到的相位。</p>
+</details></div>
+</section></main>
+<script src="/validation.js"></script>
+</body></html>

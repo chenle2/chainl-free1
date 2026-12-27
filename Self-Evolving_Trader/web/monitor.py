@@ -27,6 +27,7 @@ from .loss_review import attach as attach_loss_review
 from .recent import attach as attach_recent
 from .replay_export import attach as attach_replay_export
 from .research_view import attach as attach_research
+from .validation_board import attach as attach_validation
 
 
 def read(path):
@@ -448,6 +449,7 @@ def create_app(root):
     attach_funds(app, root)
     attach_history(app, root)
     attach_loss_review(app, root)
+    attach_validation(app, root)
     attach_recent(app, root)
     attach_replay_export(app, root)
 
