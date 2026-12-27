@@ -29,6 +29,7 @@ __pycache__/
 !/Self-Evolving_Trader/evaluations/settled/factor-study/iteration/minute-fills/pressure-gain/
 /Self-Evolving_Trader/evaluations/settled/factor-study/iteration/minute-fills/pressure-gain/*
 !/Self-Evolving_Trader/evaluations/settled/factor-study/iteration/minute-fills/pressure-gain/*-[0-9][0-9].json
+!/Self-Evolving_Trader/evaluations/settled/factor-study/iteration/minute-fills/pressure-gain/*-[0-9][0-9][0-9].json
 /Self-Evolving_Trader/episodes_live/
 /Self-Evolving_Trader/episodes.csv
 /Self-Evolving_Trader/episodes/*
