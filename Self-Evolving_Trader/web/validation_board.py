@@ -53,6 +53,10 @@ def attach(app, root):
     def script():
         return FileResponse(static / "validation.js", media_type="application/javascript", headers=HEADERS)
 
+    @app.get("/validation.css")
+    def css():
+        return FileResponse(static / "validation.css", media_type="text/css", headers=HEADERS)
+
     @app.get("/api/validation")
     def current(through: int | None = None, download: bool = False):
         try:
