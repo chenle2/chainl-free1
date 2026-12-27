@@ -117,8 +117,8 @@ def catalog(root, version):
 
 
 @lru_cache(maxsize=2)
-def additional_runs(root, prior, version):
-    folder = root / "updated-05"
+def additional_runs(root, prior, version, source, kinds):
+    folder = root / source
     facts = root / "attribution-03"
     manifest = json.loads(version)
     if tuple(manifest["labels"]) != CAUSES or manifest["context"] != hashlib.sha256(prior).hexdigest():
@@ -136,7 +136,9 @@ def additional_runs(root, prior, version):
         params = (key, year, alternate, phase, delay, growth)
         if (
             params in unique
-            or kind not in (3, 4)
+            or kind not in kinds
+            or year not in range(2023, 2027)
+            or (alternate and year != 2026)
             or phase not in range(6)
             or growth not in (0, 1)
             or alternate not in (0, 1)
@@ -170,11 +172,43 @@ def additional_runs(root, prior, version):
 
 def get_runs(root):
     raw = (root / "attribution-03" / "summary.json").read_bytes()
-    original = catalog(root, raw)
-    new = root / "updated-05" / "overview.json"
-    if not new.is_file():
-        return original
-    return original + additional_runs(root, raw, new.read_bytes())
+    runs = catalog(root, raw)
+    for source, kinds in (("updated-05", (3, 4)), ("causes-41", (5, 6))):
+        manifest = root / source / "overview.json"
+        if manifest.is_file():
+            runs += additional_runs(root, raw, manifest.read_bytes(), source, kinds)
+    return runs
+
+
+def holding_comparisons(root, run):
+    group = int(run.key.split("/")[0])
+    if group not in (5, 6):
+        return []
+    settings = [run.year, run.revised, run.phase, run.delay, run.reinvest, group - 5]
+    name = "comparisons/" + "-".join(map(str, settings)) + ".json"
+    folder = root / "causes-41"
+    version = json.loads((folder / "overview.json").read_bytes())
+    payload = json.loads(checked(folder / name, version["files"][name]))
+    if payload["settings"] != settings:
+        raise ValueError("持仓复盘与调仓时段不符")
+    seen = set()
+    for event in payload["events"]:
+        identity = event["time"], event["asset"]
+        if identity in seen or event["side"] not in (-1, 1) or event["time"] % 3600:
+            raise ValueError("持仓复盘事件重复或无效")
+        seen.add(identity)
+        labels = {row["horizon"] for row in event["history"]}
+        if "方向结束" not in labels or len(labels) != len(event["history"]):
+            raise ValueError("持仓观察期限不完整")
+        for row in event["history"]:
+            if row["hours"] <= 0 or not all(math.isfinite(v) for k, v in row.items() if k != "horizon"):
+                raise ValueError("持仓观察数据无效")
+            direct = row["reduce"] - row["keep"]
+            control = row["reduce"] - row["control"]
+            effect = math.fsum(row[k] for k in ("price", "execution", "funding", "reserve"))
+            if max(abs(direct - row["delta"]), abs(control - row["equal"]), abs(effect - direct)) > 1e-6:
+                raise ValueError("持仓复盘盈亏分解不符")
+    return payload["events"]
 
 
 @lru_cache(maxsize=2)
@@ -399,6 +433,10 @@ def attach(app, root):
                     media_type="text/csv",
                     headers={**HEADERS, "Content-Disposition": f"attachment; filename=pressure-{ledger}.csv"},
                 )
-            return page(values, selected, offset, limit)
+            result = page(values, selected, offset, limit)
+            group = runs[ledger].key.split("/")[0]
+            if group in ("5", "6"):
+                result["comparisons"] = holding_comparisons(base, runs[ledger])
+            return result
         except ERRORS as err:
             raise HTTPException(status_code=503, detail="成交、归因或市场档案未通过核验") from err

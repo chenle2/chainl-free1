@@ -54,6 +54,16 @@ tr[aria-selected=true] td:first-child{box-shadow:inset 3px 0 #0e7976}
 #message{margin:12px 0 0;min-height:20px}
 #message.error{color:var(--red)}
 #selected{font-size:18px}
+#decisionStudy{margin:16px 0}
+#decisionStudy select{max-width:100%}
+#decisionStudy .event{min-width:0;max-width:100%}
+#decisionStudy label{color:var(--faint)}
+#decisionStudy th,#decisionStudy td{white-space:nowrap}
+#decisionStudy .results{overflow:auto;max-width:100%;margin-top:12px}
+#decisionStudy .summary{font-weight:600;background:#ecf4f6}
+#decisionStudy .row{align-items:end}
+#decisionStudy p{line-height:1.7}
+#decisionTitle{font-size:17px}
 #headline{font-size:12px;font-weight:550;border-radius:5px;padding:3px 7px;background:#f1f5f7;color:var(--ink)}
 #profit{font-size:21px;font-weight:600}
 .metadata{margin:10px 0 17px;display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
@@ -98,6 +108,21 @@ hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
 <label class="double">最大亏损分项<select id="cause"><option value="-1">全部分项</option></select></label>
 </fieldset>
 <p id="accountScope"></p>
+<section id="decisionStudy" class="sheet" aria-labelledby="decisionTitle" hidden>
+<div class="row">
+<div><h2 id="decisionTitle">提前退出与继续持有的损益对比</h2><p id="eventScope"></p></div>
+<label class="event" id="eventChoice">退出信号（UTC）<select id="eventSelect"></select></label>
+</div>
+<div id="decisionBody">
+<p id="eventFacts"></p>
+<div class="results" tabindex="0" role="region" aria-label="同一合约在多种仓位调整下的净损益">
+<table><thead><tr><th>观察时段</th><th>继续持有</th><th>定向退出</th><th>分散减仓</th><th>相对持有</th><th>相对分散</th><th>期末持仓差额</th></tr></thead>
+<tbody id="eventRows"></tbody></table>
+</div>
+<p id="eventTerms"></p>
+<p>按信号时刻起算该合约的净损益，单位为 USDT。分散减仓保持多头和空头各自的目标总额与定向退出一致。各方案沿用自己的资金和历史持仓。观察时段可能重叠，期末持仓差额取定向退出与继续持有的名义金额差的绝对值。</p>
+</div>
+</section>
 <p id="message" role="status" aria-live="polite">正在读取已核验的模拟账本…</p>
 <section class="totals" aria-label="筛选结果" id="stats" hidden>
 <div><small>减仓与平仓记录</small><b id="count"></b></div>
@@ -133,6 +158,7 @@ hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
 <p>每条记录对应一次部分减仓、平仓或换向时关闭的数量。按加权平均成本核算，建仓费用和持有期资金费随平仓比例分摊。费用项为负表示支出，资金费为正表示收取。</p>
 <p>筛选后的净损益按平仓份额相加。按小时计价的净值还包含未平仓仓位和预计退出成本。不同调仓起点与两种延迟复用同一批行情。</p>
 <p>成交时点按延迟后的实际可用量模拟。名义价格采用整点开盘价，月末预定平仓采用最后一小时收盘价作参考。价差、成交冲击和成交数量均按对应方案处理。极值基于持仓阶段的整点观察。</p>
+<p>持仓复查组每六小时重新判断一次。当大户持仓多空比与账户多空比的对数差经截面标准化后，沿持仓方向的分数低于 −0.75，且一日未平仓量增幅超过 5% 时，定向退出组将该合约目标调至零，直至原计划方向结束。分组保留了复用同一行情的对照账本。</p>
 <p>最大亏损分项仅用于定位这次账面损失。调整策略时需单独核对采取不同动作后的实际费用、错过的盈利和后续仓位。2026 年递补组排除 LAB 并按原排名补选合约。</p>
 </details>
 </main>

@@ -126,3 +126,79 @@ def test_combined_catalog_preserves_old_entries_and_checks_new_ledger(tmp_path):
         assert api.get("/api/losses/0").json() == api.get("/api/losses/1").json()
         status.write_text(json.dumps(dict(profile, context="changed")))
         assert api.get("/api/losses").status_code == 503
+
+
+def test_exit_comparisons_include_unprofitable_skips_and_detect_inconsistent_pnl(tmp_path):
+    prior = history(tmp_path)
+    base = tmp_path / "pressure-review"
+    folder = base / "causes-41"
+    trials = folder / "comparisons"
+    trials.mkdir(parents=True)
+    ledger = folder / "sample.npz"
+    with np.load(base / "losses-01/closed.npz") as market, np.load(prior) as attribution:
+        np.savez(
+            ledger, exits=market["exits"], symbols=market["symbols"], attribution=attribution["attribution"]
+        )
+    index = folder / "index.csv"
+    write_csv(
+        index,
+        "类型 年 递补 起点 延迟 复投 方案 路径 摘要".split(),
+        [[6, 2023, 0, 0, 180, 0, 4, ledger.name, digest(ledger)]],
+    )
+    moment = dict(
+        horizon="方向结束",
+        hours=12,
+        keep=4.0,
+        reduce=1.0,
+        control=2.5,
+        delta=-3.0,
+        equal=-1.5,
+        exposure=0.0,
+        price=-3.15,
+        execution=-0.15,
+        funding=0.1,
+        reserve=0.2,
+    )
+    event = dict(
+        time=1680001200,
+        asset="AAAUSDT",
+        side=1,
+        score=-1.1,
+        growth=0.11,
+        before=0.0,
+        after=100.0,
+        priorQty=1.0,
+        remainingQty=0.0,
+        oldQty=1.0,
+        controlQty=0.5,
+        history=[moment],
+    )
+    settings = [2023, 0, 0, 180, 0, 1]
+    path = trials / "2023-0-0-180-0-1.json"
+
+    def save():
+        path.write_text(json.dumps(dict(settings=settings, events=[event])))
+        info = dict(
+            labels=CAUSES,
+            context=digest(base / "attribution-03/summary.json"),
+            methods={"4": "持仓冲突且增仓时退出"},
+            ledgers=1,
+            files={index.name: digest(index), "comparisons/" + path.name: digest(path)},
+        )
+        (folder / "overview.json").write_text(json.dumps(info))
+
+    save()
+    with TestClient(create_app(tmp_path)) as api:
+        assert api.get("/api/losses").json()["runs"][1] == [1, "6/4", 2023, 0, 0, 180, 0]
+        assert "comparisons" not in api.get("/api/losses/0").json()
+        assert api.get("/api/losses/1").json()["comparisons"] == [event]
+        assert "eventSelect" in api.get("/losses").text
+        path.write_text("{}")
+        assert api.get("/api/losses/1").status_code == 503
+        moment["execution"] = 0.0
+        save()
+        assert api.get("/api/losses/1").status_code == 503
+        moment["execution"] = -0.15
+        settings[-1] = 0
+        save()
+        assert api.get("/api/losses/1").status_code == 503

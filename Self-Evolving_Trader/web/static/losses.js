@@ -36,9 +36,10 @@
   function match() {
     const group = field("cohort");
     const versions = Object.entries(catalog.versions).filter(([value]) => value.startsWith(group + "/"));
-    choices("strategy", versions, group === "1" ? "1/2" : group + "/41");
+    const holding = group === "5" || group === "6";
+    choices("strategy", versions, holding ? group + "/4" : group === "1" ? "1/2" : group + "/41");
     const classic = group === "1" || group === "2";
-    text("accountScope", (group === "4" ? "跨年连续净值 · 每年沿用上年期末资金" : "每年年初重置资金") +
+    text("accountScope", (group === "4" || group === "6" ? "跨年连续净值 · 每年沿用上年期末资金" : "每年年初重置资金") +
       (classic ? " · 每分钟同方向成交量上限 5%" : " · 每分钟同方向成交量上限 1% · 按近 168 小时可成交量安排退出"));
     let available = catalog.runs.filter(r => r[1] === field("strategy"));
     const dimensions = [
@@ -98,6 +99,41 @@
       }
     });
   }
+  function showDecision(event) {
+    const main = event.history.find(row => row.horizon === "方向结束");
+    text("eventFacts", event.asset + " " + direction(event.side) + " · 持仓方向分数 " + numeric(event.score,3) +
+      " · 一日未平仓量变化 " + pct(event.growth) + " · 触发前持仓差额 " + cash(event.before) +
+      " · 触发后持仓差额 " + cash(event.after) + " USDT");
+    const order = ["1小时","3小时","6小时","12小时","24小时","方向结束","退出再调仓"];
+    clear("eventRows");
+    for (const row of [...event.history].sort((a,b) => order.indexOf(a.horizon) - order.indexOf(b.horizon))) {
+      const tr = add(el("eventRows"),"tr",undefined,row===main ? "summary" : "");
+      const suffix = ["方向结束","退出再调仓"].includes(row.horizon) ? " · " + row.hours + " 小时" : "";
+      add(tr,"td",row.horizon + suffix);
+      for (const v of [row.keep,row.reduce,row.control,row.delta,row.equal]) add(tr,"td",cash(v),signed(v));
+      add(tr,"td",cash(row.exposure));
+    }
+    text("eventTerms","截至原方向结束，定向退出相对持有的净收益变化为 " + cash(main.delta) +
+      " USDT，其中行情 " + cash(main.price) + "，执行 " + cash(main.execution) +
+      "，资金费 " + cash(main.funding) + "，预计平仓成本变化 " + cash(main.reserve) + "。");
+  }
+  function comparison(data) {
+    el("decisionStudy").hidden = !data.comparisons;
+    if (!data.comparisons) return;
+    const events = data.comparisons.filter(event =>
+      (!field("symbol") || event.asset === field("symbol")) &&
+      (!Number(field("side")) || event.side === Number(field("side"))) &&
+      (!Number(field("month")) || new Date(event.time * 1000).getUTCMonth() + 1 === Number(field("month"))));
+    const values = new Map(events.map(event => [event.time + "/" + event.asset, event]));
+    text("eventScope","共 " + values.size + " 次信号，按信号月份、方向和合约筛选，包含盈利与亏损。");
+    el("decisionBody").hidden = el("eventChoice").hidden = !values.size;
+    if (!values.size) return;
+    const entries = Array.from(values, ([key,event]) => [key,stamp(event.time)+" · "+event.asset+" · "+direction(event.side)]);
+    choices("eventSelect", entries, entries[0][0]);
+    const update = () => showDecision(values.get(field("eventSelect")));
+    el("eventSelect").onchange = update;
+    update();
+  }
   function render(data) {
     el("stats").hidden = false;
     el("layout").hidden = false;
@@ -108,6 +144,7 @@
     display("net",data.net);
     text("flip",numeric(data.costFlips,0));
     choices("symbol", [["","全部"], ...data.symbols.map(v => [v,v])], "");
+    comparison(data);
     text("range", data.count ? "第 " + (offset+1) + "–" + (offset+data.records.length) + " 条" : "");
     el("previous").disabled = offset === 0;
     el("next").disabled = offset + limit >= data.count;
@@ -143,7 +180,7 @@
   function problem(e) {
     el("message").className = "error";
     text("message", e.message);
-    for (const item of ["stats","layout","export"]) el(item).hidden = true;
+    for (const item of ["stats","layout","export","decisionStudy"]) el(item).hidden = true;
   }
   async function change() {
     const id = ++version;
@@ -156,6 +193,7 @@
       el("message").className = "";
       text("message","正在核对成交和损益…");
       el("export").hidden = true;
+      el("decisionStudy").hidden = true;
       const url = new URL("/api/losses/" + ledger,location.origin);
       for (const key of ["side","cause","symbol","month","outcome"]) url.searchParams.set(key,field(key));
       el("export").href = url.toString() + "&download=true";
@@ -169,9 +207,9 @@
   }
   async function start() {
     catalog = await json("/api/losses");
-    const labels = [["4","连续资金 · 流动性退出"],["3","按年重置 · 流动性退出"],["1","早期候选 · 按年重置"],["2","原始策略 · 按年重置"]];
+    const labels = [["6","连续资金 · 持仓复查"],["5","按年重置 · 持仓复查"],["4","连续资金 · 流动性退出"],["3","按年重置 · 流动性退出"],["1","早期候选 · 按年重置"],["2","原始策略 · 按年重置"]];
     const available = labels.filter(([group]) => Object.keys(catalog.versions).some(name => name.startsWith(group + "/")));
-    choices("cohort", available, "4");
+    choices("cohort", available, "6");
     for (let i=1;i<=12;i++) el("month").add(new Option(i+" 月",i));
     catalog.parts.forEach((caption,i) => el("cause").add(new Option(caption,i)));
     el("filters").disabled = false;
