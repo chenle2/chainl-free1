@@ -73,7 +73,7 @@ class Breakout:
         sign = 1 if bar.close >= bar.ema20 else -1
         cycle = "上涨通道" if sign == 1 else "下跌通道"
         entry = float(bar.high if sign == 1 else bar.low) + sign * .1 * atr
-        flow = tradeflow.features(ctx, "15m")
+        flow = tradeflow.features(ctx, self.market["interval"])
         context = dict(self.market, flow=flow)
         x = [sign, sign * (bar.close - bar.ema20) / atr, sign * (bar.close - bar.open) / atr,
              atr / bar.close, sign * (flow.get("imbalance") or 0.)]

@@ -1,0 +1,337 @@
+from __future__ import annotations
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZIP_DEFLATED
+from hashlib import sha256
+import json
+import csv
+import math
+import sys
+from sim.recent import standings
+from sim.regime_observation import digest
+from sim.group_ledger import read, verify
+from sim.basket import utc
+from live_packet import (
+    BASE,
+    LIVE,
+    RELEASE,
+    STUDY,
+    OUT,
+    ACCOUNTS,
+    EDITION,
+    IDENTITY,
+    EXT,
+    check_sources,
+    selection,
+    verify_directory,
+)
+
+EXTRA = (
+    "compare_groups",
+    "constant_sides",
+    "grade_constant",
+    "weak_recurrence",
+    "weak_recurrence_check",
+    "weak_recurring_test",
+    "repeat_lesson",
+    "live_packet_final",
+    "compare_recorded",
+    "saved_trades",
+    "flow_reversal",
+    "flow_alternatives",
+    "flow_lesson",
+    "turn_impact",
+    "turn_engine",
+    "turn_history_report",
+    "allocation_scale",
+    "scale_report",
+    "scale_verification",
+    "plan_2022",
+    "cash_replay_2022",
+    "fit_2022",
+    "normalized_2022",
+    "minute_cash_2022",
+    "minute_review_2022",
+    "collect_2022",
+    "adjacent_2022",
+    "record_2022",
+    "checking_tape_2022",
+    "unusual_records_2022",
+    "filter_amounts",
+    "missing_2022",
+    "integrity_2022",
+    "luna_settlement",
+    "luna_groups",
+    "deadline_luna",
+    "audit_cash_2022",
+    "live_packet_check",
+    "assessment_period",
+    "budget_comparison_22",
+    "budget_verification_22",
+    "sizing_forward",
+    "interrupted_inputs",
+    "exit_check",
+    "observed_winter",
+    "compare_available_22",
+    "live_evidence",
+)
+
+
+def extended(files, tag):
+    def insert(p):
+        assert (
+            p.is_file()
+            and not p.is_symlink()
+            and not p.is_absolute()
+            and ".." not in p.parts
+            and p.suffix in EXT
+        )
+        files[str(p)] = p
+
+    for n in EXTRA:
+        insert(STUDY / (n + ".py"))
+    for n in ("preserve-sides", "turn-activity"):
+        insert(OUT / (n + ".json"))
+        for f in (OUT / n).iterdir():
+            if f.suffix in (".csv", ".json"):
+                insert(f)
+    for tag_name in ("sizing-early", "early-budget-live", "observed-turns-2022", "missing-position-exit"):
+        insert(OUT / (tag_name + ".json"))
+    for scope, name, field in [
+        ("capacity-check", "horizon.json", "files"),
+        ("stress-2022/complete-signal", "summary.json", "tables"),
+        ("stress-2022/sizing", "assessment.json", "files"),
+        ("missing-position-exit", "results.json", "outputs"),
+    ]:
+        folder = OUT / scope
+        proof = folder / name
+        if not proof.is_file():
+            if tag == "d27-14":
+                raise ValueError(f"复核材料尚未生成 {scope}")
+            continue
+        manifest = read(proof)
+        assert all(digest(folder / k) == v for k, v in manifest[field].items())
+        for f in folder.iterdir():
+            if f.suffix in (".csv", ".json"):
+                insert(f)
+        if scope == "missing-position-exit":
+            for sub in folder.glob("*/manifest.json"):
+                insert(sub)
+    for hour in range(3, int(tag[-2:]) + 1):
+        k = f"d27-{hour:02}"
+        for folder in (LIVE / "evidence" / k, LIVE / "daily-audits" / ("groups-" + k)):
+            assert folder.is_dir()
+            for f in folder.rglob("*"):
+                if f.is_file() and f.suffix in EXT:
+                    insert(f)
+    for file in ("source.sha256.json", "chainl-paper-ac627d6.patch"):
+        insert(RELEASE / "history" / "b0f18c4ec94e" / file)
+        insert(RELEASE / "history" / "54bd6b3e7a91" / file)
+    for name, proof, approved in [
+        ("capacity-check", "manifest.json", "files"),
+        ("stress-2022", "paths/review.json", "outputs"),
+    ]:
+        insert(OUT / (name + ".json"))
+        folder = OUT / name
+        f = folder / proof
+        if not f.exists():
+            if tag == "d27-14":
+                raise ValueError("缺少历史复核 " + name)
+            continue
+        report = read(f)
+        assert all(digest(f.parent / k) == v for k, v in report[approved].items())
+        insert(f)
+        for k in report[approved]:
+            insert(f.parent / k)
+        if name == "stress-2022":
+            for data in (
+                folder,
+                folder / "paths",
+                folder / "settlement",
+                folder / "strategy-inputs",
+                folder / "fits-corrected",
+                folder / "fits-original",
+            ):
+                for source in data.iterdir():
+                    if source.is_file() and source.suffix in (".csv", ".json"):
+                        insert(source)
+        else:
+            for sub in sorted(folder.iterdir()):
+                if sub.is_dir() and (sub / "summary.json").is_file():
+                    insert(sub / "summary.json")
+
+
+def inspect(root, tag, through):
+    rows, note_count = verify_directory(root, tag, through)
+    live = root / LIVE
+    accounts = root / ACCOUNTS
+    entries = 0
+    group_count = 0
+    summaries = []
+    for hour in range(3, int(tag[-2:]) + 1):
+        k = f"d27-{hour:02}"
+        seconds = 1798336800 + (hour - 2) * 3600
+        old = live / "evidence" / k
+        folder = live / "daily-audits"
+        for n in (23 if hour == 12 else 24, hour - 2):
+            table = standings(old, n)
+            assert table["through"] == seconds and not table["missing"] and len(table["rows"]) == 24
+            with (folder / f"{k}-{n}.csv").open(encoding="utf-8-sig") as f:
+                recorded = {r[0]: r for r in list(csv.reader(f))[1:]}
+            assert len(recorded) == 24
+            for row in table["rows"]:
+                for i, name in (
+                    (4, "net"),
+                    (5, "rate"),
+                    (6, "drawdown"),
+                    (7, "orders"),
+                    (8, "fees"),
+                    (9, "funding"),
+                    (12, "combined"),
+                ):
+                    assert abs(float(recorded[row["group"]][i]) - row[name]) < 1.0e-6
+                entries += 1
+            summaries.append(
+                [
+                    k,
+                    n,
+                    table["positive"],
+                    table["unique"],
+                    table["rows"][0]["group"],
+                    table["rows"][0]["rate"],
+                ]
+            )
+        pair = folder / ("matched-" + k)
+        bridge = read(pair / "source.json")
+        assert bridge["through"] == seconds
+        assert all(digest(root / file) == v for file, v in bridge["source"].items())
+        assert all(digest(pair / file) == v for file, v in bridge["files"].items())
+        path = folder / ("groups-" + k)
+        data = read(path / "evidence.json")
+        sources = dict(data["sources"])
+        assert (
+            data["start"] == 1798336800
+            and data["end"] == seconds
+            and sources.pop("new") == digest(accounts / f"audits/{seconds}.json")
+        )
+        assert len(sources) == 24 and all(digest(root / file) == v for file, v in sources.items())
+        assert data["code"] == digest(
+            root / STUDY / ("compare_groups.py" if hour <= 6 else "compare_recorded.py")
+        ) and all(digest(path / f) == v for f, v in data["tables"].items())
+        with (path / "totals.csv").open(encoding="utf-8-sig") as f:
+            totals = list(csv.reader(f))[1:]
+        assert len(totals) == 42
+        for r in totals:
+            if hour >= 7:
+                assert len(r) == 20
+                assert abs(float(r[19]) + sum(float(v) for v in r[8:11]) - float(r[11])) < 1.0e-6
+                if int(r[18]):
+                    assert not r[6] and not r[7] and r[0] == "原账户"
+                else:
+                    assert abs(float(r[6]) + float(r[7]) - float(r[19])) < 1.0e-6
+            else:
+                assert abs(sum(float(v) for v in r[6:11]) - float(r[11])) < 1.0e-6
+            source = old if r[0] == "原账户" else accounts
+            positions = read(source / r[1] / "paper.json")
+            if hour >= 7:
+                assert sum(
+                    not a.get("book_sha256")
+                    for a in positions["trades"]
+                    if 1798336800 * 1000 <= a["ts"] < seconds * 1000
+                ) == int(r[18])
+            settled = [v for v in positions["hours"] if 1798336800 <= v["start"] < seconds]
+            assert len(settled) == hour - 2 and not any(v["invalid"] for v in settled)
+            net = math.fsum(math.fsum(v["pnl"].values()) for v in settled)
+            assert abs(float(r[11]) - net) < 1.0e-6
+            group_count += 1
+    if through >= 1798358400:
+        side = live / "forward-desk/side-pairs"
+        lower = live / "forward-desk/initial-limits"
+        bundles = read(lower / "tranches.json")
+        initial = read(side / "portfolio-1798358400.json")
+        assert bundles["terms"] == digest(root / OUT / "early-budget-live.json")
+        assert bundles["base"] == digest(side / "portfolio-1798358400.json")
+        assert initial["issued_ms"] <= bundles["issued_ms"] < 1798358400000
+        for stamp in range(1798358400, through + 1, 3600):
+            original = side / f"1798358400-{stamp}"
+            account = lower / str(stamp)
+            checked = read(account / "outcome.json")
+            assert checked["reference"] == digest(original / "evidence.json")
+            assert checked["proof"] == digest(lower / "tranches.json")
+            assert checked["through"] == stamp and checked["start"] == 1798358400
+            for folder, record in ((original, read(original / "evidence.json")), (account, checked)):
+                assert all(digest(folder / k) == v for k, v in record["files"].items())
+            with (original / "summary.csv").open(encoding="utf-8-sig") as a:
+                old = list(csv.reader(a))[1:]
+            with (account / "accounts.csv").open(encoding="utf-8-sig") as b:
+                fresh = list(csv.reader(b))[1:]
+            assert len(old) == 13 and len(fresh) == 6
+            for i, j in ((2, 6), (5, 5)):
+                for k in range(3, 15):
+                    assert fresh[i][k] == old[j][k] or abs(float(fresh[i][k]) - float(old[j][k])) < 1.0e-6
+            for sample in old + fresh:
+                assert (
+                    abs(float(sample[3]) - float(sample[7]) + math.fsum(float(x) for x in sample[8:12]))
+                    < 1.0e-6
+                )
+            assert abs(float(fresh[0][3]) - float(fresh[4][3]) - checked["difference"]) < 1.0e-6
+            assert checked["hours"] == (stamp - 1798358400) // 3600
+        if through == 1798380000:
+            test = read(live / f"forward-desk/receipt-review/{through}.json")
+            assert test["source"] == digest(root / STUDY / "saved_trades.py") and len(test["fixture"]) == 8
+            assert all(r["same"] and r["filled"] == r["books"] for r in test["fixture"])
+    return rows, note_count, entries, group_count, summaries
+
+
+def make(tag):
+    assert tag.startswith("d27-") and 6 <= int(tag[-2:]) <= 14
+    origin, spec = check_sources()
+    info = verify(ACCOUNTS)
+    through = spec["start"] + (int(tag[-2:]) - 2) * 3600
+    assert info["through"] == through
+    files = selection(spec, tag, through)
+    extended(files, tag)
+    contents = {k: digest(p) for k, p in sorted(files.items())}
+    metadata = dict(
+        trial=IDENTITY,
+        experiment=EDITION,
+        dashboard=read(RELEASE / "history/54bd6b3e7a91/source.sha256.json")["sha256"],
+        source=read(RELEASE / "source.sha256.json")["sha256"],
+        base=read(origin / "source.sha256.json")["base"],
+        paper=True,
+        hours=info["hours"],
+        start=utc(spec["start"]),
+        through=utc(through),
+        end=utc(spec["end"]),
+        finished=info["finished"],
+        checked=18,
+        existing=24,
+        details="含分时模拟、原始行情凭据、当时记录的决策、复算结果、历史摘要和代码补丁。大规模离线行情和逐条历史回放文件留在研究目录。",
+        files=contents,
+    )
+    target = BASE / ("chainl-forward.zip" if info["finished"] else f"chainl-forward-{tag}.zip")
+    temp = target.with_suffix(".pending")
+    with ZipFile(temp, "w", compression=ZIP_DEFLATED, compresslevel=4) as z:
+        for n, f in sorted(files.items()):
+            z.write(f, n)
+        z.writestr(
+            "verification.json", json.dumps(metadata, allow_nan=False, ensure_ascii=False, sort_keys=True)
+        )
+    with TemporaryDirectory() as location, ZipFile(temp) as z:
+        assert (
+            z.testzip() is None
+            and len(z.infolist()) == len(contents) + 1
+            and json.loads(z.read("verification.json")) == metadata
+        )
+        assert all(sha256(z.read(k)).hexdigest() == v for k, v in contents.items())
+        z.extractall(location)
+        rows, notes, checked, groups, summaries = inspect(Path(location), tag, through)
+    if target.exists():
+        assert digest(target) == digest(temp)
+    temp.replace(target)
+    print("核算", rows, notes, checked, groups, summaries[-2:])
+    print(target, len(contents), target.stat().st_size, digest(target))
+
+
+if __name__ == "__main__":
+    make(sys.argv[1])

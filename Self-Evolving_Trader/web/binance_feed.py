@@ -4,10 +4,12 @@
 正在走的那根单独返回，只给页面画图用。
 """
 from __future__ import annotations
+import os
 import time
 import httpx
 import pandas as pd
 from sim import data as D
+from .market_http import MarketClient
 
 BASE = "https://fapi.binance.com"
 _TF_SEC = {"15m": 900, "1h": 3600}
@@ -21,7 +23,13 @@ class FeedUnavailable(FeedError):
     """连接失败、地区限制或上游服务不可用。"""
 
 
-_client = httpx.Client(timeout=15)
+_client = MarketClient(
+    timeout=httpx.Timeout(15, pool=2),
+    trust_env=True,
+    proxy=os.getenv("CHAINL_MARKET_PROXY") or None,
+    maximum_age=1800,
+    limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+)
 
 
 def _get(path: str, params: dict):

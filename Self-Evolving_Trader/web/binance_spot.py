@@ -7,6 +7,7 @@ import httpx
 
 from microstructure.symbols import SPOT_PRESETS
 from .binance_feed import FeedError, decode_klines
+from .market_http import MarketClient
 
 PRESETS = list(SPOT_PRESETS)
 API_PREFIX = "/api/v3"
@@ -18,7 +19,13 @@ _DEFAULT_BASES = (
     "https://api-gcp.binance.com",
     "https://api1.binance.com",
 )
-_client = httpx.Client(timeout=httpx.Timeout(8, connect=4), trust_env=False)
+_client = MarketClient(
+    timeout=httpx.Timeout(8, connect=4, pool=2),
+    trust_env=False,
+    proxy=os.getenv("CHAINL_MARKET_PROXY") or None,
+    maximum_age=1800,
+    limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+)
 _active_base = None
 
 

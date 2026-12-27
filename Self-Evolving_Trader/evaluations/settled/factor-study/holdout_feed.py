@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import os, sqlite3, time, sys
+import httpx
+
+from microstructure.positioning import jobs, fetch
+from sim.basket import timestamp, utc
+from sim.group_ledger import read
+from sim.regime_observation import digest
+from assemble import ROOT, POOLS, ARCHIVE
+
+
+def collect(deadline, workers):
+    home = ROOT / "iteration/validation-2022"
+    spec = read(home / "criteria.json")
+    assert all(digest(ROOT / k) == v for k, v in spec["sources"].items())
+    assert spec["committed_ms"] < time.time_ns() // 1000000 and 1 <= workers <= 3
+    tasks = jobs([POOLS[2022]], timestamp("2022-01-01"), timestamp("2023-01-01"), 1, 20)
+    first = home / "positioning.sqlite3"
+    with closing(sqlite3.connect(first, timeout=30)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS readings(symbol TEXT,day INTEGER,digest TEXT,coverage INTEGER,samples BLOB,error TEXT,PRIMARY KEY(symbol,day))WITHOUT ROWID"
+        )
+        with closing(sqlite3.connect(ARCHIVE.resolve().as_uri() + "?mode=ro", uri=True)) as old:
+            available = old.execute(
+                "SELECT symbol,day,digest,coverage,samples,error FROM readings WHERE day>=? AND day<? AND digest!=''",
+                (timestamp("2021-12-31"), timestamp("2023-01-01")),
+            ).fetchall()
+            selected = set(tasks)
+            with db:
+                db.executemany(
+                    "INSERT OR IGNORE INTO readings VALUES(?,?,?,?,?,?)",
+                    [row for row in available if row[:2] in selected],
+                )
+        cache = set(
+            db.execute("SELECT symbol,day FROM readings WHERE digest!='' OR error LIKE 'Client error%404%'")
+        )
+        todo = [job for job in tasks if job not in cache]
+        print("required", len(tasks), "cached", len(cache), "pending", len(todo), flush=True)
+        with (
+            httpx.Client(proxy=os.environ.get("CHAINL_MARKET_PROXY"), timeout=24, trust_env=False) as client,
+            ThreadPoolExecutor(max_workers=workers) as pool,
+        ):
+
+            def obtain(pair):
+                if time.time() >= deadline:
+                    return None
+                return fetch(client, pair)
+
+            errors = 0
+            for pos in range(0, len(todo), workers * 5):
+                if time.time() >= deadline:
+                    break
+                values = [x for x in pool.map(obtain, todo[pos : pos + workers * 5]) if x is not None]
+                if not values:
+                    break
+                with db:
+                    db.executemany("INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)", values)
+                for symbol, stamp, source, _, _, error in values:
+                    errors = errors + 1 if not source else 0
+                    if errors >= 50:
+                        raise ValueError(f"连续50份文档不可用 {utc(stamp)} {symbol} {error[:50]}")
+                if pos % 100 == 0:
+                    print(pos + len(values), utc(values[-1][1]), flush=True)
+        current, bad = db.execute("SELECT COUNT(*),SUM(digest='') FROM readings").fetchone()
+        print("end", len(tasks), current, bad or 0, len(tasks) - current)
+
+
+if __name__ == "__main__":
+    collect(int(sys.argv[1]), int(sys.argv[2]))

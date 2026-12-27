@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>四年压力回放 · 逐笔盈亏</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#152f42;--faint:#526a78;--navy:#102638;--edge:#d6e1e7;--green:#086750;--red:#ae3732;--focus:#055e87;--paper:#fff;--bg:#f2f5f7}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--focus);text-underline-offset:4px}
+a:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid #da9124;outline-offset:2px}
+header{background:var(--navy);color:#f9fcff}
+header a{color:#dcf4f8}
+header .wrap,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header .wrap{padding-block:13px}
+header strong{margin-right:16px;font-size:18px}
+.wrap{max-width:1540px;margin:0 auto;padding:20px clamp(12px,3vw,42px)}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;letter-spacing:.01em}
+h2{font-weight:650;font-size:17px}
+h3{font-size:14px;font-weight:650}
+p,small,.note{color:var(--faint);font-size:13px}
+.sheet,fieldset,.totals{background:var(--paper);border-radius:10px;border:1px solid var(--edge);padding:17px;min-width:0}
+fieldset{margin:18px 0 0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 14px}
+label{font-size:12px;color:var(--faint);font-weight:500;display:block;min-width:0}
+select,button{font:inherit;color:var(--ink);background:white;border-radius:6px;border:1px solid #b9cbd5;padding:7px 10px}
+select{display:block;width:100%;font-size:14px;margin-top:4px;min-height:38px}
+button,a,select{cursor:pointer}
+button{min-height:34px}
+button:hover{background:#eef4f6}
+button:disabled{color:#798a93;background:#fafbfc;cursor:default}
+.double{grid-column:span 2}
+.totals{margin:14px 0;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:15px 18px}
+.totals div{min-width:0}
+.totals b{display:block;font-size:clamp(17px,2.2vw,24px);font-weight:610;overflow-wrap:anywhere;line-height:1.35}
+main>p{margin-top:6px}
+.layout{display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);gap:14px;align-items:start}
+.tablebox{max-height:732px;overflow:auto;margin:14px -4px 10px}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:13px}
+td,th{padding:10px 8px;border-bottom:1px solid #e4ebef;font-weight:400;vertical-align:middle}
+th{font-size:12px;font-weight:550;color:var(--faint)}
+thead th{position:sticky;top:0;background:#f6f9fa;z-index:1}
+th:first-child,td:first-child{text-align:left}
+tr[aria-selected=true]{background:#e4f2f4}
+tr[aria-selected=true] td:first-child{box-shadow:inset 3px 0 #0e7976}
+#rows tr:hover{background:#eef6f7;cursor:pointer}
+#rows tr[aria-selected=true]:hover{background:#d8eded}
+#rows button{outline-offset:0;font-weight:600;border:none;background:transparent;padding:0;color:var(--focus);min-height:26px}
+#rows td:first-child span{font-size:11px;color:var(--faint);display:block}
+.positive{color:var(--green)}
+.negative{color:var(--red)}
+#paging{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end}
+#message{margin:12px 0 0;min-height:20px}
+#message.error{color:var(--red)}
+#selected{font-size:18px}
+#headline{font-size:12px;font-weight:550;border-radius:5px;padding:3px 7px;background:#f1f5f7;color:var(--ink)}
+#profit{font-size:21px;font-weight:600}
+.metadata{margin:10px 0 17px;display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.metadata div{min-width:0}
+.metadata span{display:block;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
+#chart{margin:12px 0}
+.bar{display:grid;grid-template-columns:100px minmax(45px,1fr) 98px;align-items:center;gap:8px;min-height:29px;font-size:13px}
+.bar strong{text-align:right;font-weight:550}
+.track{height:12px;position:relative;background:linear-gradient(90deg,#f3f6f8 49.6%,#a2b3be 49.6%,#a2b3be 50.4%,#f3f6f8 50.4%)}
+.track span{position:absolute;height:100%}
+.gain{background:#178673;left:50%}
+.loss{background:#cb615c;right:50%}
+#detail p{margin-top:6px}
+#signalTable{margin-top:10px;white-space:normal}
+#signalTable td,#signalTable th{padding:6px 3px}
+#signalTable td:nth-child(n+2){white-space:nowrap}
+#explain{margin-top:16px;padding-bottom:28px}
+#explain summary{font-size:14px;font-weight:600;cursor:pointer}
+#explain p{margin-top:8px}
+[hidden]{display:none!important}
+@media(max-width:1120px){fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}.layout{grid-template-columns:minmax(0,1fr)}.tablebox{max-height:380px}}
+@media(max-width:680px){fieldset,.totals{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet,fieldset,.totals{padding:12px}.double{grid-column:span 2}h1{font-size:21px}.bar{grid-template-columns:88px minmax(30px,1fr) 84px;gap:5px}.row{gap:8px}.metadata{font-size:13px}button,select{min-height:44px}#rows button{min-height:35px}select{font-size:16px}.totals b{font-size:17px}td,th{padding:7px 6px}.wrap{padding-top:14px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div><strong>ChainL</strong>币安永续合约 · 研究与模拟</div><a href="/">返回监控面板</a></div></header>
+<main class="wrap">
+<div class="row"><h1>四年压力回放与逐笔盈亏</h1><a id="export" hidden>导出所选记录 CSV</a></div>
+<p>2023 年 1 月 1 日至 2026 年 12 月 24 日 · 初始 10,000 USDT · 每笔手续费 7.5 个基点 · 滑点参数 2 个基点</p>
+<fieldset id="filters" aria-label="历史账户和筛选条件" disabled>
+<label class="double">回放范围<select id="cohort"></select></label>
+<label class="double">策略<select id="strategy"></select></label>
+<label>年度与合约池<select id="year"></select></label>
+<label>资金方式<select id="growth"></select></label>
+<label>月初启动偏移<select id="phase"></select></label>
+<label>成交延迟<select id="lag"></select></label>
+<label>平仓结果<select id="outcome"><option value="losses">亏损</option><option value="profits">盈利</option><option value="all">全部</option></select></label>
+<label>月份（UTC）<select id="month"><option value="0">全年</option></select></label>
+<label>方向<select id="side"><option value="0">全部</option><option value="1">多头</option><option value="-1">空头</option></select></label>
+<label>合约<select id="symbol"><option value="">全部</option></select></label>
+<label class="double">最大亏损分项<select id="cause"><option value="-1">全部分项</option></select></label>
+</fieldset>
+<p id="accountScope"></p>
+<p id="message" role="status" aria-live="polite">正在读取已核验的模拟账本…</p>
+<section class="totals" aria-label="筛选结果" id="stats" hidden>
+<div><small>减仓与平仓记录</small><b id="count"></b></div>
+<div><small>交易前价格损益</small><b id="gross"></b></div>
+<div><small>扣费后净损益</small><b id="net"></b></div>
+<div><small>毛利非负、净收益为负</small><b id="flip"></b></div>
+</section>
+<div class="layout" id="layout" hidden>
+<section class="sheet">
+<div class="row"><h2>平仓记录</h2><small id="range"></small></div>
+<div class="tablebox" id="tablebox"><table>
+<thead><tr><th>合约与方向</th><th>退出时间（UTC）</th><th>净损益</th><th>最大亏损分项</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+<div id="paging"><button id="previous">上一页</button><span class="note" id="page"></span><button id="next">下一页</button></div>
+</section>
+<section class="sheet" id="detail">
+<div class="row"><h2 id="selected"></h2><strong id="profit"></strong></div>
+<div class="row"><small id="stamp"></small><span id="headline"></span></div>
+<div class="metadata" id="metadata"></div>
+<hr>
+<div class="row"><h3>净损益分解</h3><small>单位为 USDT</small></div>
+<div id="chart"></div>
+<p>市场方向按每次加仓时等额持有可交易合约估算。剩余价格损益归入合约相对走势。</p>
+<hr>
+<h3>当时可用的市场数据</h3>
+<p id="deadline"></p>
+<table id="signalTable"><thead><tr><th>指标</th><th>首次建仓前</th><th>最近加仓前</th></tr></thead><tbody id="state"></tbody></table>
+<p>现货或持仓样本缺失时显示空值。主动量差为主动买入减主动卖出后占成交总量的比例。</p>
+</section>
+</div>
+<details id="explain"><summary>研究口径与数据范围</summary>
+<p>每条记录对应一次部分减仓、平仓或换向时关闭的数量。按加权平均成本核算，建仓费用和持有期资金费随平仓比例分摊。费用项为负表示支出，资金费为正表示收取。</p>
+<p>筛选后的净损益按平仓份额相加。按小时计价的净值还包含未平仓仓位和预计退出成本。不同调仓起点与两种延迟复用同一批行情。</p>
+<p>成交时点按延迟后的实际可用量模拟。名义价格采用整点开盘价，月末预定平仓采用最后一小时收盘价作参考。价差、成交冲击和成交数量均按对应方案处理。极值基于持仓阶段的整点观察。</p>
+<p>最大亏损分项仅用于定位这次账面损失。调整策略时需单独核对采取不同动作后的实际费用、错过的盈利和后续仓位。2026 年递补组排除 LAB 并按原排名补选合约。</p>
+</details>
+</main>
+<script src="/losses.js"></script>
+</body>
+</html>

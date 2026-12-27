@@ -1,0 +1,1202 @@
+<!doctype html><html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChainL · 逐小时模拟监控</title>
+<style>
+:root{font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#16283b;background:#f3f6f9;--green:#00765a;--red:#b43838;--muted:#627689}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}header{background:#102437;color:white}
+.wrap{max-width:1450px;margin:auto;padding:20px 3vw}header .wrap,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header span{font-size:13px;color:#dfe9f6}header b{letter-spacing:.4px;font-size:17px;margin-right:14px}
+select{background:#223d54;border:1px solid #4d667a;color:white;border-radius:6px;padding:7px}
+h1{font-size:22px;font-weight:650}h2{font-size:16px}small,.sub,footer{color:var(--muted);font-size:12px}#fresh{color:var(--green);font-weight:600}#fresh.old{color:var(--red)}
+section{background:white;border-radius:10px;border:1px solid #dbe4ea;margin:18px 0;overflow:hidden}.numbers{display:grid;grid-template-columns:repeat(5,1fr);padding:18px 0}.numbers div{padding:0 20px;border-left:1px solid #e7edf2}.numbers div:first-child{border:0}.numbers b{display:block;font-size:26px;letter-spacing:-.6px;font-weight:620;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}th,td{padding:8px 12px;border-bottom:1px solid #edf1f4}th{font-weight:500;color:#546878;background:#f6f9fb}tr:hover{background:#f6fbfd}tbody tr:last-child td{border-bottom:0}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;padding-left:18px;font-weight:600}th:first-child{background:#f6f9fb}.wide{overflow:auto}svg{display:block;width:100px;height:23px}.pos{color:var(--green)}.neg{color:var(--red)}.na{color:#91a0ad}.pill{display:inline-block;background:#e3edf6;color:#335473;padding:2px 8px;border-radius:4px;font-size:12px}section .line{padding:13px 18px;border-bottom:1px solid #e7edf2}footer{margin-bottom:28px}
+@media(max-width:900px){.numbers{grid-template-columns:repeat(2,1fr);gap:14px 0}.numbers div:nth-child(odd){border-left:0}.numbers b{font-size:22px}.numbers div{padding:0 14px}h1{font-size:19px}.wrap{padding:14px}th,td{padding:7px 10px}}
+.scroll {max-height:284px;overflow:auto}
+.scroll thead {position:sticky;top:0;z-index:2;background:#f6f9fb}
+#summary td:first-child{min-width:118px}
+#compare button{font:inherit;color:inherit;border:0;padding:2px 0;cursor:pointer;background:transparent}
+#compare button:hover,#compare th[aria-sort]{color:#126354}
+#compare button:after{content:" ↕";color:#92a0ac}
+#compare th[aria-sort=ascending] button:after{content:" ↑";color:inherit}
+#compare th[aria-sort=descending] button:after{content:" ↓";color:inherit}
+tfoot{font-weight:650}
+a{color:#235e86;text-decoration:none}a:hover{text-decoration:underline}
+tr.picked,tr.picked td:first-child{background:#eaf4fc}
+td small{display:block}
+#netchart{padding:5px 16px 14px}
+#netchart svg{width:100%;height:152px;overflow:visible}
+#netchart text{font-size:11px;fill:#64788b;font-variant-numeric:tabular-nums}
+#netchart .dot{cursor:crosshair;vector-effect:non-scaling-stroke}
+#netchart .dot:hover{r:5}
+.fineprint{padding:10px 18px;color:#60798b;font-size:12px}
+#review th:first-child{min-width:76px}
+.holdings[hidden]{display:none}
+details{background:white;border:1px solid #dbe4ea;border-radius:10px;overflow:hidden;margin:18px 0}
+summary{cursor:pointer;padding:12px 18px;font-weight:600;color:#234565}
+summary span{font-weight:400;margin-left:12px}
+details[open] summary{border-bottom:1px solid #e7edf2}
+.holdings{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;background:#eef4f8;padding:8px 16px;font-size:12px;color:#435e75}
+.study .filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 18px}
+.study label{font-size:12px;color:#526c80;display:flex;align-items:center;gap:6px}
+.study select{background:white;border:1px solid #aec0ce;color:#15354a;font:inherit;font-size:13px;max-width:100%;padding:6px 8px}
+.study .filters a{margin-left:auto}
+.study .summaryLine{font-size:13px;display:flex;gap:7px 18px;align-items:center;flex-wrap:wrap;padding:10px 18px;background:#f2f7fa;color:#344c5f}
+.study .summaryLine strong{font-variant-numeric:tabular-nums}
+.study .wide{overflow:auto;max-height:430px}
+.study thead{position:sticky;top:0;z-index:3}
+.study th:first-child{z-index:2}
+.study .rangeCell{min-width:180px}
+.study .range{position:relative;display:block;height:13px;min-width:138px;background:linear-gradient(to right,transparent calc(50% - .5px),#879cab calc(50% - .5px),#879cab calc(50% + .5px),transparent calc(50% + .5px))}
+.study .range i{position:absolute;top:5px;height:3px;background:#adc1d1;border-radius:2px}
+.study .range b{position:absolute;top:2px;margin-left:-4px;height:9px;width:9px;background:#234565;border-radius:50%}
+.study .range b.pos{background:var(--green)}
+.study .range b.neg{background:var(--red)}
+.study .fineprint{margin:0;line-height:1.65}
+.study .studyHint{display:block;color:#725011;background:#fffaee;padding:8px 18px}
+.study .studyHint:empty{display:none}
+.study .studyName{display:block;max-width:198px;white-space:normal}
+.study .exportLinks a{margin:0 10px 0 0}
+#losses .filters label{min-width:0;max-width:100%}
+#losses select{min-width:0;max-width:min(100%,340px)}
+#cardText{padding:10px 18px;display:grid;gap:8px;font-size:13px}
+#cardText p{display:grid;grid-template-columns:6.5em 1fr;gap:10px;line-height:1.65}
+#cardText strong{color:#435e75;font-weight:500}
+#marketLeaders button{font:inherit;color:#235e86;cursor:pointer;border:0;background:none;padding:3px 0;text-align:left}
+#marketLeaders button:hover{text-decoration:underline}
+@media(max-width:600px){
+ .study .filters{align-items:stretch;padding:10px 12px;gap:8px 12px}
+ .study label{max-width:100%}
+ .study summary span{display:block;margin:3px 0 0}
+ .study .filters a{margin-left:0}
+ .study .summaryLine{padding:8px 12px;gap:4px 16px}
+ .study td:first-child,.study th:first-child{padding-left:10px;max-width:130px;white-space:normal}
+ .study td,.study th{padding:7px 9px}
+ .study .fineprint{padding:10px 12px}
+}
+#diagnosisExplanation{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 18px;margin:12px 18px;font-size:13px;line-height:1.6}
+#diagnosisExplanation dt{font-weight:600;color:#234565}
+#diagnosisExplanation dd{margin:0;overflow-wrap:anywhere}
+#diagnosisRows .chosen td{background:#edf5fd}
+#diagnosisRows button{font:inherit;padding:2px 0;text-align:left;color:#174a73;background:transparent;border:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#diagnosisRows button[aria-pressed=true]{font-weight:700;text-decoration:none}
+#attribution .filters label{max-width:100%;min-width:0}
+#attribution select{min-width:0}
+#recent .filters label{min-width:0;max-width:100%}
+#recent th,#recent td{padding-inline:7px}
+#recent th:first-child,#recent td:first-child{padding-left:16px}
+#recent th:last-child,#recent td:last-child{padding-right:16px}
+#recent td:first-child{min-width:160px;max-width:240px;white-space:normal;overflow-wrap:anywhere}
+#recent td a{display:block;text-align:left;padding:2px 0}
+#recent td a small{font-size:11px;display:block;color:#627689}
+#recentNotice{overflow-wrap:anywhere}
+#recent table[hidden]{display:none}
+#funds .filters label{max-width:100%;min-width:0}
+#funds select{min-width:0}
+#funds .summaryLine a{margin-left:auto}
+#funds td,#funds th{padding-inline:9px}
+#funds td:first-child,#funds th:first-child{padding-left:16px;max-width:160px;white-space:normal}
+#funds td:last-child,#funds th:last-child{padding-right:16px}
+#funds tbody tr:nth-child(2n) td{background:#f7fafc}
+#funds td.fundsName{text-align:left;min-width:113px}
+@media(max-width:540px){#funds .filters a,#funds .summaryLine a{margin-left:0}}
+@media(max-width:580px){#diagnosisExplanation{grid-template-columns:1fr;gap:4px}#diagnosisExplanation dd{margin-bottom:7px}#diagnosisRows button{min-height:44px}#attribution .filters label{display:grid;grid-template-columns:max-content minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div><b>ChainL</b><span>币安 USDT 永续合约 · 模拟交易</span></div><select aria-label="策略版本" id="model"></select></div></header>
+<main class="wrap">
+<div class="line"><h1>单位时间净收益</h1><span id="fresh">正在读取节点数据</span></div>
+<p class="sub" id="meta"></p><p id="guardRule" class="sub" hidden></p>
+<p id="valuationStatus" class="fineprint" hidden></p>
+<section class="numbers" id="stats"></section>
+<div class="summaryLine"><a href="/losses">四年压力回放与逐笔盈亏分析</a></div>
+<section id="curve" hidden><div class="line"><h2>已结算累计净收益</h2><span class="sub" id="curveRange"></span></div><div id="netchart"></div></section>
+<details class="study" id="recent">
+<summary>近期策略排名<span class="sub" id="recentLead">正在读取结算记录</span></summary>
+<div class="filters">
+<label>统计时段<select id="recentHours">
+<option value="1">1 小时</option>
+<option value="2">2 小时</option>
+<option value="3">3 小时</option>
+<option value="4">4 小时</option>
+<option value="5">5 小时</option>
+<option value="6">6 小时</option>
+<option value="7">7 小时</option>
+<option value="8">8 小时</option>
+<option value="9">9 小时</option>
+<option value="10">10 小时</option>
+<option value="11">11 小时</option>
+<option value="12">12 小时</option>
+<option value="13">13 小时</option>
+<option value="14">14 小时</option>
+<option value="15">15 小时</option>
+<option value="16">16 小时</option>
+<option value="17">17 小时</option>
+<option value="18">18 小时</option>
+<option value="19">19 小时</option>
+<option value="20">20 小时</option>
+<option value="21">21 小时</option>
+<option value="22">22 小时</option>
+<option value="23">23 小时</option>
+<option value="24" selected>24 小时</option>
+<option value="48">48 小时</option>
+<option value="72">72 小时</option>
+<option value="168">7 天</option>
+</select></label>
+<label>排序<select id="recentOrder"><option value="rate">每小时净收益从高到低</option><option value="drawdown">回撤从低到高</option><option value="last">最后一小时净收益从高到低</option></select></label>
+<label><input type="checkbox" id="recentJoin" checked>合并表现相同的账户</label>
+<a id="recentExport" download hidden>导出全部账户 CSV</a>
+</div>
+<div id="recentSummary" class="summaryLine" aria-live="polite"></div>
+<small class="studyHint" id="recentNotice" role="status"></small>
+<div class="wide"><table aria-label="原模拟账户近期收益排名"><thead>
+<tr><th>模拟账户</th><th>每小时 USDT</th><th>净收益 USDT</th><th>最大回撤</th><th>最后一小时</th><th>期初持仓数</th><th>成交笔数</th><th>手续费</th><th>资金费净支出</th><th>最大正贡献</th><th>最大负贡献</th><th>两小时合计段数</th><th>本金 USDT</th></tr>
+</thead><tbody id="recentRows"></tbody></table></div>
+<p class="fineprint">原账户沿用已有仓位，按共同截止时点计算。净收益已计入成交成本、资金费和预计平仓成本变化，包含空仓时间。回撤以各账户本金为起始净值，按可核对的结算端点计算。仅合并本金、期初持仓、期间成交和各段损益均相同的账户。点击账户名查看该账户的模拟记录。</p>
+</details>
+<details class="study" id="funds" hidden>
+<summary>仓位上限与回撤<span class="sub" id="fundsLead"></span></summary>
+<div class="summaryLine"><strong>同一起点的 6 个账户</strong><span id="fundsPeriod"></span><a id="fundsLive" download>模拟明细 CSV</a></div>
+<small class="studyHint" id="fundsNotice" role="status"></small>
+<div class="wide"><table aria-label="两项策略的三档仓位上限实时报表">
+<thead><tr><th>策略</th><th>目标上限</th><th>初始总持仓</th><th>初始净持仓</th><th>净收益</th><th>每小时</th><th>最大回撤</th><th>合计成本</th><th>成交数</th></tr></thead>
+<tbody id="fundsLiveRows"></tbody></table></div>
+<p class="fineprint">每个账户以 10,000 USDT 和空仓开始，按实际盘口模拟成交。净持仓为多头减空头。净收益已计入手续费、价差、滑点、资金费和预计平仓成本的变化。时间均为北京时间。</p>
+<div class="summaryLine"><strong>历史回放</strong><span>2023 年 1 月至 2026 年 12 月 24 日 · 连续 34,896 小时</span></div>
+<div class="filters">
+<label>交易成本<select id="fundsTier"><option value="pressure">压力情景</option><option value="regular">常规情景</option></select></label>
+<label>账户本金<select id="fundsCapital"><option value="cash">固定 10,000 USDT</option><option value="smaller">本金与目标上限相同</option></select></label>
+<a id="fundsFull" download>历史明细 CSV</a>
+<a id="fundsEarly" download>2022 年复核</a>
+<a id="fundsCoverage" download>信号覆盖率</a>
+</div>
+<p id="fundsContext" class="fineprint" aria-live="polite"></p>
+<div class="wide"><table aria-label="仓位上限和回撤的历史比较">
+<thead><tr><th>策略</th><th>本金</th><th>目标上限</th><th>每小时</th><th>最差路径每小时</th><th>最大回撤</th><th>最差日</th><th>最差 30 天</th><th>最长未恢复天数</th><th>小额受限比例</th><th>2022 每小时</th></tr></thead>
+<tbody id="fundsRows"></tbody></table></div>
+<p class="fineprint">金额单位为 USDT。目标上限用于调仓时的仓位预算，实际持仓受成交量、数量步长和价格变化影响。历史均值按相同启动时间与延迟方式统计，最差值逐列计算。最长未恢复天数按净值低于此前高点的连续时长折算。</p>
+<p class="fineprint">2022 年另行复核，只测试 10,000 USDT 本金。大户持仓等指标在 8,760 个小时中仅 1,515 个小时完整。持仓差异策略在关键信号缺失时跳过计划调仓，反弹减半策略保留不依赖缺失指标的基础信号。</p>
+</details>
+<details class="study" id="forward" hidden>
+<summary>同一起点模拟<span class="sub" id="forwardTime"></span></summary>
+<div id="forwardContext" class="summaryLine"></div>
+<div class="filters">
+<label>账户<select id="forwardSubset"><option value="all">全部策略</option><option value="candidate">新候选与原配置</option><option value="position">持仓与账户比例</option><option value="control">方向与多空对照</option></select></label>
+<a id="forwardRanks" download>导出收益 CSV</a>
+<a id="forwardInstruments" download>合约贡献</a>
+<a id="forwardHours" download>逐小时净收益</a>
+<a id="forwardSignals" download>调仓记录</a>
+</div>
+<p id="forwardLead" class="fineprint" aria-live="polite"></p>
+<small class="studyHint" id="forwardStatus"></small>
+<div class="wide"><table aria-label="同步起点模拟账户的已结算收益"><thead>
+<tr><th>策略</th><th>每小时 USDT</th><th>累计净收益</th><th>最近一小时</th><th>最大回撤</th><th>相对原配置</th><th>仓位重合</th><th>累计成交笔数</th><th>已结算手续费</th><th>资金费净支出</th><th>主要合约</th><th>合约贡献</th></tr>
+</thead><tbody id="forwardTable"></tbody></table></div>
+<p class="fineprint" id="forwardScope"></p>
+<p class="fineprint">反弹时选币变化减半为本次主要候选。达到八成合约近一天上涨、BTC 近七天上涨且净空头目标超过 5% 时，只将持仓差异信号造成的权重变化减半。其余时间保留新选币结果。比较基准为原相对收益组合。</p>
+<p class="fineprint">仓位重合按每小时交易结束后的同向较小名义额之和除以逐币较大名义额之和计算，采用整点前价格。收益含估计退出费用，手续费列只列已结算区间内的成交。短于一个完整调仓周期的对照可能持有完全相同的合约。</p>
+</details>
+<details class="study" id="attribution" hidden>
+<summary>同起点模拟的损益归因<span id="diagnosisAsOf" class="sub"></span></summary>
+<div class="filters">
+<label>结算时段<select id="diagnosisWhen"></select></label>
+<label>复盘账户<select id="diagnosisAccount"></select></label>
+<a id="diagnosisEffects" download>导出损益分项</a>
+<a id="diagnosisReviews" download>导出复盘记录</a>
+</div>
+<div class="summaryLine" id="diagnosisStatement" aria-live="polite"></div>
+<div class="wide"><table aria-label="各账户同一小时损益来源">
+<thead><tr><th>策略</th><th>净收益 USDT</th><th>市场方向</th><th>选币</th><th>持仓分配</th><th>价差与滑点</th><th>手续费</th><th>资金费</th><th>退出成本变化</th><th>最大亏损合约</th><th>合约损益</th></tr></thead>
+<tbody id="diagnosisRows"></tbody></table></div>
+<p class="fineprint">分项采用对净收益的影响金额，正数增加收益，负数减少收益。手续费和资金费按当期收支列示。方向按同一组 20 个合约的等权涨跌计算。选币计入每侧持仓的均值差异，持仓分配计入同一侧各合约权重的影响。</p>
+<div class="line"><h2 id="diagnosisName"></h2><span class="sub" id="diagnosisStage"></span></div>
+<dl id="diagnosisExplanation"></dl>
+<div class="wide"><table aria-label="备选动作按原始盘口复算">
+<thead><tr><th>复核窗口</th><th>模拟动作</th><th>净收益 USDT</th><th>比原计划</th><th>成交笔数</th></tr></thead>
+<tbody id="diagnosisOptions"></tbody></table></div>
+<p class="fineprint">事前建议和备选动作独立复算，原模拟组合继续执行登记的策略。不同账户可能持有相同合约。六小时结果在时段结束并完成核对后显示。</p>
+<p class="fineprint" id="diagnosisNotice" aria-live="polite"></p>
+</details>
+<details class="study" id="history" hidden>
+<summary>策略历史对照<span class="sub" id="historyTime"></span></summary>
+<div class="summaryLine" id="historyContext" aria-live="polite"></div>
+<div class="filters">
+<label>期间<select id="historySpan">
+<option value="四年">2023 至 2026 年</option><option value="前三年">2023 至 2025 年</option>
+<option value="剔除LAB并递补">四年，剔除 LAB 后递补</option>
+<option value="2023">2023 年</option><option value="2024">2024 年</option>
+<option value="2025">2025 年</option><option value="2026">2026 年</option>
+<option value="2026-no-lab">2026 年，剔除 LAB 后递补</option>
+</select></label>
+<label>金额<select id="historyCapital"><option value="fixed">固定本金上限</option><option value="official">原账户规则</option></select></label>
+<label>起点<select id="historyPhases"><option value="common">共同六个时点</option><option value="full">覆盖各调仓间隔</option></select></label>
+<label>成交<select id="historyTier"><option value="regular">常规</option><option value="pressure">压力</option></select></label>
+<a id="historyTotals" download>导出跨年汇总</a>
+<a id="historyDetails" download>导出分年结果</a>
+</div>
+<p class="fineprint" id="historyInfo"></p>
+<div class="wide"><table aria-label="按历史每小时净收益排序的策略对照"><thead><tr>
+<th>策略</th><th>历史每小时 USDT</th><th>同起点模拟每小时</th><th>资金规则</th><th>平均最大回撤</th><th>最差回撤</th><th>最差日</th><th>盈利路径</th><th>盈利月</th><th>每年去掉首要合约后每小时</th><th>每年去掉最佳三日后每小时</th><th>平均持仓</th><th>每小时交易成本</th><th>每小时资金费净支出</th>
+</tr></thead><tbody id="historyTable"></tbody></table></div>
+<p class="fineprint" id="historyTerms"></p>
+<p class="fineprint">每年以 10,000 USDT 从空仓开始，2026 年截至 12 月 24 日。净收益按完整小时数加权，平均最大回撤取各年度各路径最大回撤的均值。各路径共享市场行情。扣除主要合约或最佳三日时保持其余损益与时长不变。历史样本参与过策略筛选。</p>
+</details>
+<details class="study" id="decisions" hidden>
+<summary>事前判断与后续收益<span class="sub" id="adviceStatus"></span></summary>
+<div class="summaryLine" id="adviceHeadline"></div>
+<div class="filters"><label>评价窗口<select id="adviceScope"><option value="first">首小时</option><option value="extended">持有六小时</option><option value="resumed">一小时后恢复，观察六小时</option></select></label>
+<a id="adviceExport" download>导出全部事前记录 CSV</a></div>
+<div class="wide"><table aria-label="事前交易判断结果"><thead><tr><th>生效时间</th><th>账户数</th><th>调整数</th><th>可核对数</th><th>调整合约</th><th>原每小时</th><th>备选每小时</th><th>总增量</th><th>暂缓调仓</th><th>额外减仓</th><th>方向相反</th><th>改善 / 持平 / 恶化</th><th>引用案例</th></tr></thead><tbody id="adviceRows"></tbody></table></div>
+<p class="fineprint" id="splitOutcomes"></p>
+<p class="fineprint">只统计整点前已留存并复核的计划。表中收益按建议改变动作且可核对的账户平均，首小时和六小时使用不同的观察期。恢复试验要求全组具备相同调仓盘口。相邻窗口和不同账户可能共用同一段行情。</p>
+<div class="summaryLine" id="pairedTitle"></div>
+<div class="wide"><table aria-label="逐时仓位策略的临时交易对照"><thead><tr><th>逐时仓位策略</th><th>已结算小时</th><th>净收益</th><th>每小时</th><th>成交次数</th><th>手续费</th></tr></thead><tbody id="pairedPolicies"></tbody></table></div>
+<div class="filters"><span class="sub" id="pairedContext"></span><a id="pilotExport" download>导出逐小时对照 CSV</a></div>
+<div class="summaryLine" id="carryHeading"></div>
+<div class="wide"><table aria-label="连续减仓对照"><thead><tr><th>初始账户</th><th>观察小时</th><th>原累计</th><th>调整后累计</th><th>差额</th><th>已结算调整次数</th><th>避免重复减仓</th><th>恢复受限次数</th><th>进度</th></tr></thead><tbody id="carryResults"></tbody></table></div>
+<p class="fineprint">连续减仓实验固定首次提出局部减仓的 10 个账户。相同判断连续出现时，以原账户对应合约的持仓数量为基准减至一半。信号解除后按净值、流动性及最小下单量恢复。上方逐项复盘和本实验分别核算。</p>
+<div class="filters exportLinks"><a id="carryExport" download>累计结果 CSV</a><a id="periodExport" download>逐时差额 CSV</a><a id="changeExport" download>模拟调整明细 CSV</a></div>
+</details>
+<details class="study" id="losses" hidden>
+<summary>亏损复盘与策略迭代<span class="sub" id="lossStatus"></span></summary>
+<div class="filters">
+<label>批次<select id="lossCohort"></select></label>
+<label>策略<select id="lossAccount"></select></label>
+<label>结算区间<select id="lossPeriod"></select></label>
+</div>
+<small class="studyHint" id="reviewWarning" role="status"></small>
+<div class="summaryLine" id="lossHeadline" aria-live="polite"></div>
+<div id="lossDetail">
+<div class="wide"><table aria-label="区间收益分解"><thead id="partHead"></thead><tbody id="partBody"></tbody></table></div>
+<p class="fineprint" id="lossExplanation"></p>
+<p class="fineprint" id="diagnosticTiming"></p>
+<div class="summaryLine" id="executionLag" hidden></div>
+<p class="fineprint" id="quoteSupport"></p>
+<div class="summaryLine" id="traderHeading"></div>
+<div id="cardText" aria-live="polite"></div>
+<div class="wide"><table aria-label="交易员备选动作"><thead><tr><th>动作</th><th>首段净收益</th><th>相对增量</th><th>持续六小时</th><th>一小时后恢复</th><th>恢复后相对原计划</th><th>恢复时手续费</th><th>六小时最大回撤额</th></tr></thead><tbody id="traderActions"></tbody></table></div>
+<p class="fineprint" id="traderPolicy"></p>
+<div class="summaryLine" id="updateSummary"></div>
+<div class="wide"><table aria-label="策略历史滚动验证"><thead><tr><th>调整方式</th><th>对照每小时</th><th>调整后每小时</th><th>每小时增量</th><th>95% 配对区间</th><th>成本升高增量</th><th>信号晚一小时增量</th><th>改善月数</th><th>最差月内回撤</th><th>历史筛选</th></tr></thead><tbody id="versionRows"></tbody></table></div>
+<p class="fineprint" id="updateNotes"></p>
+<div id="rollingPortfolio" hidden>
+<div class="filters"><label>跨月持仓<select id="continuousBasis"><option value="independent">五月以一万 USDT 启动</option><option value="continuity">延续一月至四月的持仓</option></select></label>
+<label>执行条件<select id="continuedCosts"><option>正常</option><option>增加成本</option><option>输入滞后</option></select></label>
+<a id="versionExport" download>导出回放口径核对 CSV</a></div>
+<div class="summaryLine" id="priorAdjustments"></div>
+<div class="wide"><table aria-label="币价组跨月连续持仓"><thead><tr><th>规则</th><th>期初净值</th><th>每小时净收益</th><th>相对对照</th><th>最大回撤</th><th>改善月数</th><th>费用节省 / 小时</th><th>净值耗尽时间</th></tr></thead><tbody id="continuousRows"></tbody></table></div>
+<p class="fineprint">统一核对 2026 年 5 月 1 日至 12 月 24 日共 5,712 小时，日期采用 UTC。每月只使用月初前至少一天已经取得的数据重选模型成员，固定趋势规则除外。连续持仓保留实际交易产生的现金和头寸，表中固定名义金额的目标仓位可能超过亏损后的净值。合约池采用后来确定的名单，结果用于历史研究。</p>
+</div>
+<div class="filters"><label>改动假设<select id="assumption"></select></label><span class="sub" id="revisionCount"></span></div>
+<div class="wide"><table aria-label="改动假设修订"><thead><tr><th>复核时间</th><th>历史依据截至</th><th>改动方式</th><th>研究判断</th><th>有效调仓时点</th><th>常规增量</th><th>成本升高增量</th><th>信号晚一小时增量</th></tr></thead><tbody id="assumptionRows"></tbody></table></div>
+<p class="fineprint">时间均为北京时间。净收益单位为 USDT，改动增量按完整小时计算。研究判断比较单项改动和原策略的净收益差，按周估计误差，随训练窗口滚动更新。损益分解用于核对账本，改动效果由独立的配对回放检验。</p>
+</div>
+<div class="filters exportLinks" id="lossFiles"></div>
+</details>
+<details class="study" id="regimes" hidden>
+<summary>市场状态与策略适配<span class="sub" id="regimeStatus"></span></summary>
+<div class="filters"><label>观察范围<select id="marketPool"><option value="liquid">流动性组</option><option value="price">币价组</option></select></label><span class="sub" id="marketAsOf"></span><a id="gradeExport" download>导出后续验证 CSV</a></div>
+<div class="summaryLine" id="marketStats"></div>
+<div class="wide"><table aria-label="事前策略排序"><thead><tr><th>策略</th><th>批次</th><th>适配排名</th><th>相似时段小时数</th><th>历史每小时净收益</th><th>成本升高后</th><th>信号晚一小时</th><th>考虑估计误差后评分</th></tr></thead><tbody id="marketLeaders"></tbody></table></div>
+<p class="fineprint" id="marketTerms"></p>
+<div class="summaryLine">事前排序的后续验证 · 北京时间 · 每小时净收益 USDT</div>
+<div class="wide"><table aria-label="策略排序后续收益"><thead><tr><th>生效时间</th><th>时长</th><th>首位账户</th><th>事前状态</th><th>随后行情</th><th>首位</th><th>前五均值</th><th>全组均值</th><th>前五相对全组</th><th>进度</th></tr></thead><tbody id="rankEvidence"></tbody></table></div>
+<div class="filters">
+<label>排名复盘<select id="effectDate"></select></label>
+<label>入选范围<select id="effectSize"><option value="five">前五名</option><option value="top">首位</option></select></label>
+<a id="effectFiles" download>导出排名归因 CSV</a><a id="effectCoins" download>导出合约差额 CSV</a>
+</div>
+<div class="summaryLine" id="effectSummary" aria-live="polite"></div>
+<p class="fineprint" id="assetTerms"></p>
+<p class="fineprint">后续行情取整点可见盘口，按合约涨跌幅中位数、上涨比例与历史波动率分类。1 小时和 6 小时分别复核，同一账户的相邻 6 小时窗口可能重叠。各账户沿用原持仓和调仓规则，收益包含持仓影响。</p>
+</details>
+<details class="study" id="experiments" hidden>
+<summary>分批模拟对照<span class="sub" id="studySummary"></span></summary>
+<div class="filters">
+<label>比较时段<select id="studyWindow"></select></label>
+<label>模拟批次<select id="studyGroup"></select></label>
+<a class="pill" id="studyExport" download>导出当前对照 CSV</a>
+</div>
+<div class="summaryLine" id="studyOverview"></div><small class="studyHint" id="studyWarning"></small>
+<small class="studyHint" id="valuationNote"></small>
+<div class="wide"><table aria-label="分批模拟净收益"><thead><tr><th>策略与批次</th><th>每小时 USDT</th><th>累计净收益</th><th>最大回撤</th><th>成交次数</th><th>手续费</th><th>资金费净支出</th><th>开始时间 UTC</th><th>小时数</th></tr></thead><tbody id="studyRows"></tbody></table></div>
+<p class="fineprint" id="studyTerms"></p>
+</details>
+<details class="study" id="confirmation" hidden>
+<summary>动量策略 · 入选复核<span class="sub" id="entrySummary"></span></summary>
+<p class="fineprint">下跌阶段每 6 小时重排空头候选。上一轮仍在候选池中的合约按最新评分排名。新合约取这两次评分中较不利于做空的一次参与排名，选取排名最靠前的 4 个空头候选。</p>
+<div id="entryLive" hidden>
+<div class="line"><h2>同期模拟</h2><span class="sub" id="entryPeriod"></span><a id="entryExport" class="pill" download>导出模拟结果 CSV</a></div>
+<div class="wide"><table aria-label="入选复核模拟结果"><thead><tr><th>组合与规则</th><th>每小时 USDT</th><th>每小时较原规则增益</th><th>累计净收益</th><th>最大回撤</th><th>累计成交数</th><th>已结算手续费</th><th>资金费净支出</th></tr></thead><tbody id="entryRows"></tbody></table></div>
+<p class="fineprint">四个账户从同一时刻以 10,000 USDT 空仓启动，分别比较原规则与入选复核。相对收益调仓在基础动量组合上，按过去 72 小时已结束的净收益调整多空组合占比。</p>
+</div>
+<div class="filters"><h2>历史成交价格复核</h2><label>仓位上限<select id="entryBudget"></select></label></div>
+<div class="wide"><table aria-label="入选复核历史结果"><thead><tr><th>2026 年时段</th><th>原规则每小时</th><th>入选复核每小时</th><th>净变化</th><th>原规则回撤</th><th>入选复核回撤</th><th>原规则交易成本</th><th>入选复核交易成本</th></tr></thead><tbody id="entryHistory"></tbody></table></div>
+<p class="fineprint">按区间开始日 00:00 UTC 启动，截至 12 月 24 日。优先使用盘口深度，缺失时按同方向成交量的 5% 以内估算，最长取 15 分钟。金额单位为 USDT。空仓情景保留全部自然小时，平仓后重新计算后续仓位。</p>
+</details>
+<details class="study" id="pace" hidden>
+<summary>持仓信号与调仓频率<span class="sub" id="paceTitle"></span></summary>
+<div class="filters">
+<label>年度<select id="paceYear"><option value="all">四年合计</option><option>2026</option><option>2025</option><option>2024</option><option>2023</option></select></label>
+<label>2026 年币池<select id="pacePool"><option value="0">流动性前 20</option><option value="1">排除 LAB 后递补</option></select></label>
+<label>成交延迟<select id="paceLag"><option value="-1">全部</option><option value="0">0 秒</option><option value="60">60 秒</option><option value="180">180 秒</option></select></label>
+<a href="/api/position-pace.csv" download="chainl-position-pace.csv">导出各年明细 CSV</a>
+</div>
+<div class="summaryLine" id="paceRange"></div>
+<div class="wide"><table aria-label="持仓信号与调仓频率的历史回放"><thead><tr><th>策略</th><th>每小时净收益</th><th>盈利组合</th><th>各组合最低</th><th>平均最大回撤</th><th>最差单日</th><th>每小时交易成本</th><th>每小时资金费净支出</th><th>扣首位后每小时</th><th>最佳三日归零</th><th>暂停占比</th></tr></thead><tbody id="paceBody"></tbody></table></div>
+<p class="fineprint">每年以 10,000 USDT 启动，各调仓周期遍历全部起点，2026 年统计至 12 月 24 日。四年每小时净收益按自然小时加权，回撤取各年度各组合的最大回撤均值。对比优先保留原仓与按排名换仓时，使用相同起点。</p>
+<p id="paceSensitivity" class="fineprint"></p>
+<p class="fineprint">扣首位和最佳三日归零分别扣去每年贡献最高的合约和收益最高的三个自然日，保留原时长。合约输入未齐时暂停当次调仓，原持仓继续估值。每个组合共享同一段行情。<a href="#replay">查看各策略成交假设</a></p>
+</details>
+<details class="study" id="positions" hidden>
+<summary>持仓多空比策略<span class="sub" id="positionSummary"></span></summary>
+<p class="fineprint">逐个合约比较大户持仓多空比和全体账户多空比。按两者的比值排序，模拟做多排名最高的 4 个合约，做空最低的 4 个，初始名义金额等分。三组仅调整换仓间隔，首次调仓前持仓相同。</p>
+<div id="positionLive" hidden>
+<div class="line"><h2>同期模拟</h2><span class="sub" id="positionTime"></span></div>
+<div class="wide"><table aria-label="持仓比例模拟收益"><thead><tr><th>调仓间隔</th><th>每小时 USDT</th><th>累计净收益</th><th>最大回撤</th><th>累计成交数</th><th>已结算手续费</th><th>资金费净支出</th><th>价差滑点</th></tr></thead><tbody id="positionLiveRows"></tbody></table></div>
+</div>
+<div id="participantLive" hidden>
+<div class="line"><h2>选币依据与换仓频率</h2><span id="participantTime" class="sub"></span><a id="participantExport" class="pill" download>导出四组对照 CSV</a></div>
+<div class="wide"><table aria-label="全体账户与大户持仓对照"><thead><tr><th>选币与换仓</th><th>每小时 USDT</th><th>较同信号原版每小时增益</th><th>累计净收益</th><th>最大回撤</th><th>成交数</th><th>手续费</th><th>价差滑点</th><th>资金费净支出</th></tr></thead><tbody id="participantRows"></tbody></table></div>
+<p class="fineprint">四个账户均每 6 小时调仓。全体账户逆向组合做多账户多空比最低的 4 个合约，做空最高的 4 个。另一组同时使用大户持仓。两种信号各测试原规则和持仓优先规则，后者把上轮入选合约的同方向得分提高 0.25 个标准差。</p>
+</div>
+<div id="positionSignals" hidden>
+<div class="line"><h2>最近一次选币信号</h2><span class="sub" id="readingsTime"></span><a class="pill" id="signalExport" download>导出 20 个合约的读数</a></div>
+<div class="wide"><table aria-label="最近一批交易因素"><thead><tr><th>合约</th><th>候选方向</th><th>相对差异</th><th>大户持仓多空比</th><th>全体账户多空比</th><th>6 小时主动买卖量差占比</th><th>24 小时持仓量变化</th><th>溢价基点</th><th>6 小时涨跌</th></tr></thead><tbody id="positionSignalRows"></tbody></table></div>
+<p class="fineprint">相对差异按大户持仓多空比除以全体账户多空比再减一计算。两种多空比取同一小时内 5 分钟样本的几何平均值。主动买卖量差占比按主动买量减主动卖量后除以总成交量计算。候选方向仅用于到达调仓时点的模拟账户。</p>
+</div>
+<div class="filters"><h2>历史独立回放</h2><label>时段<select id="positionPeriod"></select></label></div>
+<div class="wide"><table aria-label="持仓比例历史收益"><thead><tr><th>调仓间隔</th><th>平均每小时 USDT</th><th>提高成本后</th><th>信号延迟一小时后</th><th>盈利月份</th><th>最差月内回撤</th></tr></thead><tbody id="positionHistory"></tbody></table></div>
+<p class="fineprint">每月独立从 10,000 USDT 开始，统计 6 个调仓起点的平均值。2026 年统计至 12 月 24 日，最近 85 天从 10 月 1 日起算。48 小时组仅参加历史回放。提高成本时将价差从 4 提至 10 个基点，基础滑点从 1 提至 3 个基点。</p>
+</details>
+<details class="study" id="factors" hidden>
+<summary>交易因素分析<span class="sub" id="factorSummary"></span></summary>
+<div class="filters">
+<label>选币环节<select id="factorScope"></select></label>
+<label>组合<select id="factorModel"></select></label>
+<label>年份<select id="factorYear"></select></label>
+<label>仓位<select id="factorCap"></select></label>
+<a class="pill" id="factorExport" download>导出因素明细 CSV</a>
+</div>
+<div class="summaryLine" id="factorOverview"></div>
+<div class="wide"><table aria-label="新增交易因素的每小时净收益变化"><thead><tr><th>交易因素</th><th>单独加入</th><th class="rangeCell">单独加入的 95% 区间</th><th>增益为正的起点</th><th>平均边际贡献</th><th>交易成本增量</th><th>资金费支出增量</th></tr></thead><tbody id="factorRows"></tbody></table></div>
+<p class="fineprint" id="factorTerms"></p>
+<p class="fineprint">表内金额均为 USDT/小时。单独加入时只改变该组特征。平均边际贡献取四组因素按不同顺序加入时的平均增益。区间按 7 天为一组重采样 4,000 次，竖线对应零增益。各起点使用同一段行情。</p>
+</details>
+<details class="study" id="replay" hidden>
+<summary>逐分钟成交复核<span class="sub" id="replayPeriod"></span></summary>
+<div class="filters">
+<label>策略<select id="replayKind"><option value="relative">相对收益调仓 · 6 小时</option><option value="adaptive">动态多空比例 · 6 小时</option><option value="schedule">多空组合 · 48 小时</option></select></label>
+<label>年度<select id="replayYear"><option>2026</option><option>2025</option><option>2024</option><option>2023</option></select></label>
+<label>资金<select id="replayCapital"><option value="0">固定上限</option><option value="1">盈利复投</option></select></label>
+<label>币池<select id="replayPool"><option value="0">流动性前 20</option><option value="1">排除 LAB 后递补</option></select></label>
+<label>延迟<select id="replayLag"><option value="-1">全部</option><option value="0">0 秒</option><option value="60">60 秒</option><option value="180">180 秒</option></select></label>
+<a id="replayExport" href="/api/replay.csv" download="chainl-replay.csv">导出全部对照 CSV</a>
+</div>
+<div class="summaryLine" id="replayBasis"></div>
+<div class="wide"><table aria-label="同一成交约束下的历史对照"><thead><tr><th>规则</th><th>每小时净收益</th><th>每小时增量</th><th>改善组合</th><th>最低每小时</th><th>最高每小时</th><th id="replayDD">平均最大回撤</th><th>最差单日</th><th>每小时交易成本</th><th>每小时资金费净支出</th><th>首位贡献合约</th></tr></thead><tbody id="replayBody"></tbody></table></div>
+<p class="fineprint" id="replayTerms"></p>
+<p class="fineprint" id="replayVolumes"></p>
+<div class="line"><h2>持仓差异信号的独立影响</h2><span class="sub">相对收益调仓 · 固定上限 · 原空头规则</span></div>
+<div class="filters">
+<label>压力条件<select id="replayStress"><option value="常规">常规费率 · 三种延迟</option><option value="180">高费用 · 180 秒</option><option value="600">高费用 · 600 秒</option></select></label>
+<span id="replayMatched" class="sub"></span>
+<a id="componentExport" href="/api/signal-effects.csv" download="chainl-signal-effects.csv">导出信号对照 CSV</a>
+</div>
+<div class="wide"><table aria-label="持仓差异在三个决策环节的配对收益"><thead><tr><th>采用新信号的环节</th><th>每小时净收益</th><th>每小时增量</th><th>增量 95% 区间</th><th>改善组合</th><th>改善月数</th><th>平均最大回撤</th><th>回撤变化</th><th>最差单日</th></tr></thead><tbody id="componentBody"></tbody></table></div>
+<p class="fineprint">上表沿用所选年度和币池。分批选币决定每批买卖哪些合约，多空比例按已结束的历史交易分配资金，相对收益参照决定用哪些合约与主组合比较。区间以 28 个自然日为一组重采样 4,000 次。高费用条件将手续费提高 50%，滑点参数加倍。</p>
+<div id="weightLimits" hidden>
+<div class="line"><h2>缩小持仓调整幅度</h2><a href="/api/weight-limits.csv" download="chainl-weight-limits.csv">导出仓位对照 CSV</a></div>
+<div class="wide"><table aria-label="不同仓位调整幅度的对照"><thead><tr><th>方案</th><th>每小时净收益</th><th>每小时增量</th><th>改善组合</th><th>平均最大回撤</th><th>回撤变化</th><th>最差单日</th><th>跨年筛选</th></tr></thead><tbody id="limitBody"></tbody></table></div>
+<p class="fineprint">减半或保留三分之一均作用于相对原配置的权重变化。反弹条件要求至少八成合约近一天上涨、BTC 近一周上涨且策略净空头占比超过 5%。各年及排除 LAB 样本在常规和高费用条件下的平均增量均须为正，且常规条件下的平均最大回撤增加不超过 1 个百分点。筛选用于后续模拟。</p>
+</div>
+<p class="fineprint" id="replaySources"></p>
+</details>
+<details class="study" id="execution" hidden>
+<summary>多起点成交复核 · 原始盘口存在异常<span class="sub" id="caseSummary"></span></summary>
+<p class="fineprint" id="pricingCaution" role="status"><strong>历史成交估价需复核。</strong> 原始深度数据中有买侧均价高于卖侧均价的记录，不同月份的最细档位也有差别。下列收益、回撤和排除 LAB 的影响采用原始档位均价，仅供对照。实时模拟另行使用逐档盘口。</p>
+<div class="filters">
+<label>复核时段<select id="casePeriod"></select></label>
+<label>策略<select id="caseFamily"></select></label>
+<label>仓位<select id="caseCap"></select></label>
+<a class="pill" id="caseExport" download>导出成交复核 CSV</a>
+</div>
+<div class="summaryLine" id="caseRange"></div>
+<div class="wide"><table aria-label="成交价格与调仓延迟对照"><thead><tr><th>规则</th><th>估算每小时</th><th>整点成交</th><th>延迟 60 秒</th><th>延迟 180 秒</th><th>最低每小时</th><th>最高每小时</th><th>盈利起点</th><th>最大回撤</th><th>每小时交易成本</th><th>资金费净支出</th></tr></thead><tbody id="caseRows"></tbody></table></div>
+<p class="fineprint" id="caseEffect" hidden></p>
+<p class="fineprint" id="caseBasis"></p>
+<p class="fineprint" id="caseProof" hidden></p>
+<div id="sensitivityPanel" hidden>
+<div class="line"><h2>排除 LAB 后的收益与回撤</h2><span class="sub" id="sensitivitySource"></span></div>
+<div class="filters">
+<label>成交延迟<select id="sensitivityDelay"><option value="0">整点</option><option value="60">60 秒</option><option value="180">180 秒</option></select></label>
+<a class="pill" id="sensitivityExport" download>导出分期影响 CSV</a>
+</div>
+<div class="wide"><table aria-label="单币收益敏感性"><thead><tr><th>规则</th><th>原每小时</th><th>账面扣除 LAB</th><th>重新选币后</th><th>每小时变化</th><th>盈利起点</th><th>重新选币后最大回撤</th></tr></thead><tbody id="sensitivityRows"></tbody></table></div>
+<p class="fineprint" id="sensitivityMonths"></p>
+<p class="fineprint" id="sensitivityNote"></p>
+</div>
+<p class="fineprint">每个起点将每月第一笔交易依次推迟 0 至 5 小时。表内给出 6 个起点的平均值，最低、最高和盈利起点均按整点回放计算。累计成交笔数包含不同规则、相同对照和延迟情景的重复回放。</p>
+</details>
+<details id="synchronized" hidden>
+<summary>同步模拟<span id="syncLeader" class="sub"></span></summary>
+<div class="line">
+<span id="syncPeriod" class="sub"></span>
+<a id="syncExport" class="pill" href="/api/synchronized.csv">导出排名</a>
+<a id="syncHours" class="pill" href="/api/synchronized-hours.csv">导出逐小时净收益</a>
+<a id="syncCosts" class="pill" href="/api/costs.csv?aligned=true">导出同期成本</a>
+</div>
+<div class="wide"><table><thead><tr><th>策略</th><th>每小时 USDT</th><th>累计净收益</th><th>上小时净收益</th><th>最大回撤</th><th>持仓数</th><th>累计成交</th></tr></thead><tbody id="syncRows"></tbody></table></div>
+<p class="fineprint" id="syncTerms"></p>
+</details>
+<details id="market"><summary>实时单价前 20 名<span class="sub">USDT 永续合约 · 点击查看报价与近一小时涨跌幅</span></summary>
+<div class="wide"><table><thead><tr><th>排名</th><th>合约</th><th>最新成交价</th><th>近一小时</th><th>买一价</th><th>卖一价</th><th>点差 bp</th><th>近 6 小时</th></tr></thead><tbody id="ranking"></tbody></table></div></details>
+<section><div class="line"><h2>合约收益</h2><span class="sub">金额单位 USDT　·　最近五列按小时结束时间排列，使用 UTC</span></div>
+<div class="holdings" id="exposure"></div>
+<div class="wide"><table><thead id="title"></thead><tbody id="symbols"></tbody></table></div></section>
+<section><div class="line"><h2>账户对照</h2><span id="shared" class="sub"></span><a id="costs" class="pill" href="/api/costs.csv">导出同期成本 CSV</a><a id="exportAll" class="pill" href="/api/summary.csv">导出全部账户对照 CSV</a><a id="costLegs" class="pill" href="/api/costs.csv">导出当前账户分币种成本</a><a id="export" class="pill" href="/api/hourly.csv">导出当前账户小时明细 CSV</a></div>
+<div class="wide"><table id="compare"><thead><tr><th>模拟账户</th><th><button data-key="begin">开始时间 UTC</button></th><th>持仓数</th><th><button data-key="complete">有效小时</button></th><th><button data-key="last">上小时净收益</button></th><th><button data-key="sum">已结算累计</button></th><th><button data-key="rate">平均每小时</button></th><th><button data-key="shared_rate">相同时段每小时</button></th><th><button data-key="drawdown">全期最大回撤</button></th></tr></thead><tbody id="summary"></tbody></table></div></section>
+<section id="hourly" hidden><div class="line"><h2>逐小时结算</h2><span class="sub">最近 48 小时 · 时间为 UTC</span></div>
+<div class="scroll"><table><thead><tr><th>结束时间</th><th>净收益</th><th>已实现净收益变化</th><th>当小时盈利数</th></tr></thead><tbody id="byHour"></tbody></table></div></section>
+<section><div class="line"><h2>每日结算</h2><span class="sub">仅统计完整的 UTC 自然日</span></div><div class="wide"><table id="days"></table></div></section>
+<section id="backtests" hidden><div class="line"><h2>历史回测</h2><span class="sub" id="range"></span></div><div class="wide"><table><thead><tr><th>情景</th><th>净收益率</th><th>最大回撤</th><th>盈利天数</th><th>平均每小时 USDT</th></tr></thead><tbody id="historical"></tbody></table></div></section>
+<section id="holdout" hidden><div class="line"><h2>独立时段检验</h2><span class="sub" id="holdoutDates"></span></div><div class="wide"><table><thead><tr><th>情景</th><th>净收益率</th><th>最大回撤</th><th>盈利天数</th><th>平均每小时 USDT</th></tr></thead><tbody id="checks"></tbody></table></div></section>
+<section id="review" hidden>
+<div class="line"><h2>成交价格复核</h2><span class="sub" id="executionRange"></span></div>
+<div class="wide"><table><thead><tr><th>成交延迟</th><th>盘口笔数</th><th>聚合成交笔数</th><th>未匹配笔数</th><th>交易成本 USDT</th><th>净收益 USDT</th><th>最大回撤</th><th>每小时 USDT</th></tr></thead><tbody id="depthRows"></tbody></table></div>
+<div class="holdings" id="concentration" hidden></div>
+<p class="fineprint" id="recheck" hidden></p>
+<p class="fineprint"><span id="sizing">按原订单数量重新计价。</span>优先取可覆盖订单的盘口分档均价。缺少盘口时，最多使用同方向主动成交量的 5%。<span id="windows"></span>仍未匹配的部分在原估计成本上增加 20 个基点。</p>
+<div class="line"><h2>分年度复测</h2><span class="sub">各年独立以 10,000 USDT 起算，按月初已知成交额排名选币</span></div>
+<div class="wide"><table><thead><tr><th>年份</th><th>小时数</th><th>净收益 USDT</th><th>最大回撤</th><th>净值耗尽起点</th><th>提高成本后每小时</th><th>信号延迟一小时后每小时</th><th>每小时 USDT</th></tr></thead><tbody id="priorRows"></tbody></table></div>
+<div class="holdings" id="longTest" hidden></div>
+<p class="fineprint">分年回测含选参时段，每年重置本金。岭回归每月用此前 12 个月的已结束样本重新拟合。每月按过去 30 天日成交额中位数排名，留出一天再换仓，计入可恢复的已移除合约。已移除合约的交易精度取自预热期行情和已知的规则变更。净值耗尽后保持空仓，后续时间计入平均收益，选取剧烈波动日做分钟标记价格核验。</p>
+<p id="phase" class="fineprint" hidden></p>
+<div id="roll" hidden>
+<div class="line"><h2>按启动月份比较</h2><span class="sub" id="rollRange"></span></div>
+<div class="wide"><table><thead><tr><th>持有期</th><th>盈利起点</th><th>每小时中位数</th><th>第 10 百分位</th><th>时长加权平均</th><th>提高成本后中位数</th><th>最差最大回撤</th></tr></thead><tbody id="rollRows"></tbody></table></div>
+<p class="fineprint">每个月初以相同本金独立启动，按标准成本持有至指定期限，仅统计完整月份。收益单位为 USDT/小时，各起点的持有期可能重叠。</p>
+</div>
+</section>
+<footer id="notes"></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), time=t=>new Date(t*1000).toISOString().slice(0,19).replace("T"," ");
+const value=(v,p=3)=>v==null?"—":v.toLocaleString("en-US",{minimumFractionDigits:p,maximumFractionDigits:p});
+const money=v=>'<span class="'+(v>0?"pos":v<0?"neg":"na")+'">'+(v>0?"+":"")+value(v)+'</span>';
+const quote=(price,tick)=>value(price,tick?Math.min(12,Math.max(0,Math.ceil(-Math.log10(tick)))):4);
+const line=data=>{if(data.length<2)return "—"; const min=Math.min(...data), max=Math.max(...data), pts=data.map((y,i)=>(i/(data.length-1)*98+1)+","+(21-18*(y-min)/(max-min||1))).join(" ");return '<svg viewBox="0 0 100 23"><polyline fill="none" stroke="'+(data.at(-1)>=data[0]?"#087b65":"#cc5757")+'" stroke-width="1.5" points="'+pts+'"/></svg>'};
+const sum=a=>a.reduce((v,n)=>v+n,0), stat=(k,v)=>'<div><small>'+k+'</small><b>'+v+'</b></div>';
+function historyRows(cases,kinds){
+ return Object.entries(cases).map(([k,v])=>"<tr><td>"+kinds[k]+"</td><td>"+money(v.net_pct)+"%</td><td>"+value(v.drawdown_pct,2)+"%</td><td>"+v.daily_positive+" / "+v.days+"</td><td>"+money(v.usdt_per_hour??v.net_pct*100/(24*v.days))+"</td></tr>").join("");
+}
+const guarded=name=>/^(blend|limit|selloff|direction|cycle)-/.test(name)||name==="staged-rebound"||name.endsWith("-guard");
+const accountNames={"growth-rate":"动量多空 · 利润再投入","growth-skew":"偏度空头 · 利润再投入","blend-momentum":"多空与趋势 · 动量","blend-volatility":"多空与趋势 · 波动率","staged-rebound":"分批调仓 · 反弹限仓","limit-momentum":"动量 · 反弹限仓","limit-volatility":"波动率 · 反弹限仓","limit-rebound":"混合组合 · 反弹限仓","cycle-staged":"分批调仓 · 偏度","cycle-momentum":"分批调仓 · 偏度与动量","cycle-volatility":"分批调仓 · 偏度与波动率","cycle-guard":"趋势切换 · 跌幅限仓","rebound-guard":"混合组合 · 跌幅限仓","equal-long":"等权多头 · 6 小时","equal-short":"等权空头 · 6 小时","growth-short":"岭回归空头 · 利润再投入","growth-mix":"岭回归混合 · 利润再投入","ridge-short":"岭回归空头 · 6 小时复核","ridge-mix":"岭回归混合 · 6 小时复核","rate-short":"单向空头 · 6 小时","rate":"多空组合 · 48 小时","hour-v1":"趋势基线","hour-v2":"组合信号","hour-v3":"波动条件止盈","hour-v5":"原策略对照","hour-v7":"按波动率分配","paired-00s":"整点成交","paired-60s":"延迟 60 秒","paired-180s":"延迟 180 秒"};
+for(const [key,label] of Object.entries({momentum:"动量",volatility:"波动率"})){
+ accountNames["selloff-"+key]=label+" · 普跌减仓";
+ accountNames["direction-blend-"+key]=label+" · 方向切换";
+ accountNames["direction-selloff-"+key]=label+" · 减仓优先";
+ accountNames["direction-first-selloff-"+key]=label+" · 方向优先";
+}
+let research=null, studyLoading=false;
+function choices(id,items,wanted){
+ const box=el(id), selected=items.includes(box.value)?box.value:wanted;
+ if(box.dataset.keys!==JSON.stringify(items)){
+  box.replaceChildren(...items.map(s=>new Option(s,s)));
+  box.dataset.keys=JSON.stringify(items);
+ }
+ box.value=items.includes(selected)?selected:items[0]||"";
+ return box.value;
+}
+function downloadRows(id,filename,rows){
+ if(id==="caseExport"||id==="sensitivityExport"){
+  rows=rows.map((row,i)=>[...row,i?"原始深度档位存在异常，仅供历史对照":"成交估价说明"]);
+ }
+ const link=el(id),prev=link.href;
+ const field=s=>'"'+String(s==null?"":s).replaceAll('"','""')+'"';
+ const contents=rows.map(row=>row.map(field).join(",")).join("\r\n");
+ link.href=URL.createObjectURL(new Blob(["\ufeff",contents],{type:"text/csv;charset=utf-8"}));
+ link.download=filename;
+ if(prev.startsWith("blob:"))URL.revokeObjectURL(prev);
+}
+function addCell(row,label){
+ const cell=row.insertCell();
+ cell.textContent=label;
+ return cell;
+}
+function researchValue(v){
+ if(v==null||v===0||Math.abs(v)>=.005)return money(v);
+ const digits=Math.min(8,Math.max(4,1-Math.floor(Math.log10(Math.abs(v)))));
+ if(Math.abs(v)<1e-8)return value(0);
+ return '<span class="'+(v>0?"pos":"neg")+'">'+(v>0?"+":"")+value(v,digits)+'</span>';
+}
+function refreshEntry(){
+ const h=research.entry_history;
+ el("confirmation").hidden=!h?.length;
+ if(!h?.length)return;
+ const entry=research.entry;
+ el("entryLive").hidden=!entry;
+ el("entrySummary").textContent=entry?"4 个账户 · "+entry.hours+" 个完整小时"+(entry.finished?" · 已结束":""):"历史回放 · 新增候选合约时复核最近两次评分";
+ if(entry){
+  el("entryPeriod").textContent=uiDate(entry.start)+" 至 "+uiDate(entry.end)+" UTC";
+  const book=document.createDocumentFragment();
+  for(const r of entry.rows){
+   const row=document.createElement("tr"),first=addCell(row,""),label=document.createElement("span"),detail=document.createElement("small");
+   label.textContent=r.family;label.className="studyName";detail.textContent=r.rule;first.append(label,detail);
+   addNumber(row,r.rate);addNumber(row,r.rule==="原规则"?null:r.delta);addNumber(row,entry.hours?r.net:null);
+   addCell(row,entry.hours?value(r.dd,2)+"%":"—");addCell(row,r.trades);
+   addCell(row,entry.hours?value(r.fees):"—");addCell(row,entry.hours?value(r.funding):"—");
+   book.append(row);
+  }
+  el("entryRows").replaceChildren(book);
+  downloadRows("entryExport","chainl-entry.csv",[["模型","组合","选币规则","起始 UTC","截止 UTC","自然小时","累计净收益","每小时净收益","较原规则每小时增益","最大回撤 %","累计成交数","已结算手续费","资金费净支出"],...entry.rows.map(r=>[r.model,r.family,r.rule,entry.start,entry.end,entry.hours,r.net,r.rate,r.delta,r.dd,r.trades,r.fees,r.funding])]);
+ }
+ const cap=choices("entryBudget",[...new Set(h.map(r=>r.cap))],"固定"),view=document.createDocumentFragment();
+ for(const r of h.filter(x=>x.cap===cap)){
+  const row=document.createElement("tr");
+  addCell(row,{year:"1 月 1 日起",quarter:"10 月 1 日起",idle:"10 月 1 日起，12 月 4 日空仓"}[r.period]);
+  addNumber(row,r.core.rate);addNumber(row,r.confirm.rate);addNumber(row,r.confirm.rate-r.core.rate);
+  addCell(row,value(r.core.dd,2)+"%");addCell(row,value(r.confirm.dd,2)+"%");
+  addCell(row,value(r.core.cost,2));addCell(row,value(r.confirm.cost,2));
+  view.append(row);
+ }
+ el("entryHistory").replaceChildren(view);
+}
+el("entryBudget").onchange=refreshEntry;
+function addNumber(row,n){
+ const cell=row.insertCell();
+ cell.innerHTML=researchValue(n);
+ return cell;
+}
+function metric(id,noun,amount){
+ const span=document.createElement("span"),strong=document.createElement("strong");
+ span.append(noun+" ");
+ strong.innerHTML=researchValue(amount);
+ span.append(strong);
+ el(id).append(span);
+}
+const uiDate=s=>s.slice(5,16).replace("T"," ");
+function refreshStudy(){
+ if(!research)return;
+ const latest=research.extended?.length?research.extended:research.joint?.length?research.joint:research.common;
+ const options=[];
+ if(research.extended?.length)options.push(["extended","全部 "+research.extended.length+" 个账户的共同区间"]);
+ if(research.joint?.length)options.push(["joint",(research.extended?.length?"前七批 ":"全部 ")+research.joint.length+" 个账户的共同区间"]);
+ options.push(["common","前五批的共同区间"],["by_batch","前五批各自的共同区间"]);
+ const selector=el("studyWindow");
+ if(selector.options.length!==options.length){
+  const active=selector.value;
+  selector.replaceChildren(...options.map(([v,n])=>new Option(n,v)));
+  if(options.some(([v])=>v===active))selector.value=active;
+ }
+ const common=selector.value!=="by_batch",all=research[selector.value];
+ const groups=[...new Set(all.map(r=>r.batch))];
+ const key=choices("studyGroup",["全部批次",...groups],"全部批次");
+ const data=key==="全部批次"?all:all.filter(r=>r.batch===key);
+ const positive=data.filter(r=>r.net>0).length;
+ el("studySummary").textContent=latest.length+" 个账户 · 共同 "+latest[0].hours+" 小时"+(research.pending?" · 另有 "+research.pending+" 个等待首次结算":"");
+ el("studyOverview").textContent=(common?uiDate(data[0].start)+" 至 ":"截至 ")+uiDate(research.end)+" UTC　"+positive+" / "+data.length+" 个账户盈利";
+ const joined=data.filter(row=>row.combined?.length).length;
+ const notes=[];
+ if(research.unavailable)notes.push(research.unavailable+" 个账户的整点盘口不完整，暂未纳入统计。");
+ if(joined)notes.push(joined+" 个账户含两小时合计损益，回撤仅使用已观测的净值。");
+ if(research.skipped?.length)notes.push(time(research.missing_boundary).slice(5,16)+" UTC　"+research.skipped.map(k=>accountNames[k]||k).join("、")+" 跳过调仓，沿用原持仓。");
+ el("valuationNote").textContent=notes.join(" ");
+ if(common||key!=="全部批次")metric("studyOverview","平均每小时",sum(data.map(r=>r.rate))/data.length);
+ el("studyTerms").textContent="每个模拟账户起始本金 "+value(research.capital,0)+" USDT，期末计入预计平仓成本。"+(common?"各批次按同一时段内的净值变化排名，保留此前持仓。":"按各批次共同起点分别计算，先按起点分组，再按每小时净收益排序。")+(selector.value==="joint"?"统一从盘口恢复后的首个整点起算。":"")+"回撤以区间起始资金 10,000 USDT 重新计算。相同的选币结果可能产生重复持仓。";
+ const out=document.createDocumentFragment();
+ for(const r of data){
+  const row=document.createElement("tr"), cell=addCell(row,"");
+  const label=document.createElement("span"),batch=document.createElement("small");
+  label.className="studyName";label.textContent=r.label;
+  batch.textContent=r.batch;cell.append(label,batch);
+  addNumber(row,r.rate);addNumber(row,r.net);addCell(row,value(r.dd,2)+"%");addCell(row,r.trades);
+  addCell(row,value(r.fees));addCell(row,value(r.funding));addCell(row,uiDate(r.start));addCell(row,r.hours);
+  out.append(row);
+ }
+ el("studyRows").replaceChildren(out);
+ const columns=["批次","策略","模型标识","起始 UTC","截止 UTC（不含）","共同小时数","每小时净收益 USDT","累计净收益 USDT","最大回撤 %","已结算成交次数","手续费 USDT","资金费净支出 USDT","预计平仓成本变化 USDT","无盘口成交数","可核实的价差和滑点 USDT"];
+ downloadRows("studyExport","chainl-"+el("studyWindow").value+".csv",[columns,...data.map(r=>[r.batch,r.label,r.model,r.start,r.end,r.hours,r.rate,r.net,r.dd,r.trades,r.fees,r.funding,r.reserve,r.missing,r.spread])]);
+}
+function refreshFactors(){
+ if(!research||!research.factors.length)return;
+ let data=research.factors;
+ for(const [key,id,desired] of [["scope","factorScope","常规选币"],["model","factorModel","动量"],["year","factorYear","2026"],["cap","factorCap","固定"]]){
+  const options=[...new Set(data.map(r=>r[key]))];
+  const selected=choices(id,options,desired);
+  data=data.filter(r=>r[key]===selected);
+ }
+ const head=data[0];
+ el("factorSummary").textContent="历史回测 · 4 组新增因素 · "+head.count+" 个调仓起点";
+ const label=head.year==="2026"?"2026 年 1 月 1 日至 12 月 24 日":head.year+" 年";
+ el("factorOverview").textContent=label+" · "+head.days+" 天";
+ metric("factorOverview","原组合每小时",head.base);
+ metric("factorOverview","全部加入后",head.full);
+ metric("factorOverview","净变化",head.full-head.base);
+ const limit=Math.max(.00001,...data.flatMap(r=>[Math.abs(r.low),Math.abs(r.high),Math.abs(r.delta)]));
+ const out=document.createDocumentFragment();
+ for(const r of data){
+  const row=document.createElement("tr");
+  addCell(row,r.factor);addNumber(row,r.delta);
+  const cell=addCell(row,value(r.low,4)+" 至 "+value(r.high,4));
+  const range=document.createElement("span"),bar=document.createElement("i"),point=document.createElement("b");
+  range.className="range";range.setAttribute("aria-hidden","true");
+  bar.style.left=50+46*r.low/limit+"%";bar.style.width=46*(r.high-r.low)/limit+"%";
+  point.style.left=50+46*r.delta/limit+"%";point.className=r.delta>0?"pos":r.delta<0?"neg":"";
+  range.append(bar,point);cell.append(range);
+  addCell(row,r.positive+" / "+r.count);addNumber(row,r.contribution);addNumber(row,r.cost);addNumber(row,r.funding);
+  out.append(row);
+ }
+ el("factorRows").replaceChildren(out);
+ el("factorTerms").textContent="每年以 10,000 USDT 独立起算，"+(head.cap==="复投"?"盈利后仓位随净值扩大。":"名义仓位按净值与初始本金中较低者设限。")+
+  (head.scope==="下跌阶段选币"?"仅在 BTC 低于 200 天前价格的 85% 时调整空头排名。":"以过去 12 个月已结束样本拟合岭回归，调整常规空头排名。")+
+  "合约溢价按永续合约相对现货指数的价格计算。回放计入估算手续费、价差、滑点和资金费。";
+ const fields=["选币环节","组合","年度","仓位","交易因素","天数","原组合每小时","全部加入后每小时","单独增益","增益中位数","区间下限","区间上限","平均边际贡献","正增益起点数","起点总数","新增成本","新增资金费"];
+ downloadRows("factorExport","chainl-factor-comparison.csv",[fields,...research.factors.map(r=>[r.scope,r.model,r.year,r.cap,r.factor,r.days,r.base,r.full,r.delta,r.median,r.low,r.high,r.contribution,r.positive,r.count,r.cost,r.funding])]);
+}
+function showParticipant(data){
+ el("participantLive").hidden=!data;
+ if(!data)return;
+ el("participantTime").textContent=uiDate(data.start)+" 至 "+uiDate(data.end)+" UTC · "+data.hours+" 小时";
+ const out=document.createDocumentFragment();
+ for(const row of data.rows){
+  const tr=document.createElement("tr"),first=addCell(tr,""),name=document.createElement("span"),rule=document.createElement("small");
+  name.className="studyName";name.textContent=row.family;
+  rule.textContent=row.preference?"持仓优先":"原规则";first.append(name,rule);
+  addNumber(tr,row.rate);addNumber(tr,row.preference?row.delta:null);
+  addNumber(tr,data.hours?row.net:null);addCell(tr,data.hours?value(row.dd,2)+"%":"—");addCell(tr,row.fills);
+  for(const cost of [row.fees,row.spread,row.funding])addCell(tr,data.hours?value(cost):"—");
+  out.append(tr);
+ }
+ el("participantRows").replaceChildren(out);
+ const fields=["模型","依据","同向优先幅度","起始 UTC","截止 UTC","自然小时","累计净收益","每小时净收益","每小时较原版收益增量","回撤 %","成交数","手续费","价差滑点","资金费净支出","平仓成本变化"];
+ downloadRows("participantExport","chainl-position-controls.csv",[fields,...data.rows.map(r=>[r.model,r.family,r.preference,data.start,data.end,data.hours,r.net,r.rate,r.delta,r.dd,r.fills,r.fees,r.spread,r.funding,r.reserve])]);
+}
+function plotPositions(){
+ const source=research.positions;
+ el("positions").hidden=!source;
+ if(!source)return;
+ const {history,live,signal}=source;
+ showParticipant(source.controls);
+ el("positionSummary").textContent=live?"3 个调仓周期 · "+live.hours+" 个完整小时"+(source.controls?" · 另有 4 个信号对照账户":"")+(live.finished?" · 已结束":""):"6、12、24 小时调仓 · 已记录首批信号";
+ el("positionLive").hidden=!live;
+ el("positionSignals").hidden=!signal;
+ if(live){
+  el("positionTime").textContent=uiDate(live.start)+" 至 "+uiDate(live.end)+" UTC · "+live.hours+" 小时";
+  const out=document.createDocumentFragment();
+  for(const r of live.rows){
+   const row=document.createElement("tr");
+   addCell(row,r.interval+" 小时");addNumber(row,r.rate);addNumber(row,live.hours?r.net:null);
+   addCell(row,live.hours?value(r.dd,2)+"%":"—");addCell(row,r.fills);
+   for(const item of [r.fees,r.funding,r.spread])addCell(row,live.hours?value(item):"—");
+   out.append(row);
+  }
+  el("positionLiveRows").replaceChildren(out);
+ }
+ if(signal){
+  el("readingsTime").textContent="信号时点 "+uiDate(signal.target)+" UTC　·　行情截止 "+uiDate(signal.cutoff)+" UTC";
+  const out=document.createDocumentFragment();
+  for(const s of signal.quotes){
+   const row=document.createElement("tr");
+   addCell(row,s.symbol);addCell(row,s.selected||"—");addCell(row,value(s.relative,2)+"%");
+   addCell(row,value(s.large));addCell(row,value(s.accounts));
+   addCell(row,value(s.flow,2)+"%");addCell(row,value(s.interest,2)+"%");
+   addCell(row,value(s.premium,2));addCell(row,value(s.move,2)+"%");
+   out.append(row);
+  }
+  el("positionSignalRows").replaceChildren(out);
+  const header=["生效 UTC","行情截止 UTC","合约","候选方向","相对差异 %","大户持仓多空比","全体账户多空比","主动买卖量差占比 %","持仓量变化 %","合约溢价 基点","六小时涨跌 %"];
+  downloadRows("signalExport","chainl-position-inputs.csv",[header,...signal.quotes.map(s=>[signal.target,signal.cutoff,s.symbol,s.selected,s.relative,s.large,s.accounts,s.flow,s.interest,s.premium,s.move])]);
+ }
+ const label={"形成期":"2023 至 2025 年","2026":"2026 年","近85天":"最近 85 天"};
+ const chosen=choices("positionPeriod",Object.values(label),"2026 年"),out=document.createDocumentFragment();
+ for(const v of history.filter(x=>label[x.period]===chosen)){
+  const row=document.createElement("tr");
+  addCell(row,v.interval+" 小时");addNumber(row,v.rate);addNumber(row,v.stress);addNumber(row,v.lag);
+  addCell(row,v.positive+" / "+v.months);addCell(row,value(v.worst,2)+"%");
+  out.append(row);
+ }
+ el("positionHistory").replaceChildren(out);
+}
+el("positionPeriod").onchange=plotPositions;
+function showSensitivity(result,available){
+ const visible=Boolean(result.exclusion)&&available.every(v=>v.sensitivity);
+ el("sensitivityPanel").hidden=!visible;
+ if(!visible)return;
+ const lag=el("sensitivityDelay").value,column={"0":"rate","60":"minute","180":"three"}[lag];
+ const item=result.exclusion;
+ el("sensitivitySource").textContent=item.cases+" 个回放情景 · "+value(item.fills,0)+" 条模拟成交记录";
+ const body=document.createDocumentFragment();
+ for(const row of available){
+  const stress=row.sensitivity[lag],tr=document.createElement("tr");
+  addCell(tr,row.rule);
+  for(const metric of [row[column],stress.removed,stress.net,stress.difference])addNumber(tr,metric);
+  addCell(tr,stress.profitable+" / "+result.starts);
+  addCell(tr,value(stress.drawdown,2)+"%");
+  body.append(tr);
+ }
+ el("sensitivityRows").replaceChildren(body);
+ const months=item.changes.map(v=>Number(v.month.slice(-2))+" 月补入 "+v.name.replace(/USDT$/,"")).join("，");
+ el("sensitivityMonths").textContent="事后剔除收益贡献最大的 LAB，按各月当时的成交额排名补足 20 个合约。"+months+"。按原时间顺序重新训练、选币与核算成本。表内金额为 USDT/小时。";
+ const changed=available.find(v=>v.rule==="入选复核");
+ const trial=changed.sensitivity[lag];
+ const weakest=trial.terms.reduce((x,y)=>x.alternate-x.base<y.alternate-y.base?x:y);
+ el("sensitivityNote").textContent="入选复核规则下，重新选币与后续资金变化相对只扣除账面贡献，每小时再变化 "+value(trial.reallocated)+" USDT。损益差额最低的阶段为 "+weakest.start+" 至 "+weakest.stop+"（不含结束日），累计净收益变化 "+value(weakest.alternate-weakest.base,2)+" USDT。";
+ const records=[["组合","规则","仓位","延迟秒","开始","截止（不含）","原净收益","重算净收益","净变化","价格影响","交易费用节省","资金费节省","平均名义持仓变化"]];
+ for(const row of result.rows.filter(v=>v.sensitivity)){
+  for(const [delay,data] of Object.entries(row.sensitivity)){
+   for(const v of data.terms)records.push([row.family,row.rule,row.cap,delay,v.start,v.stop,v.base,v.alternate,v.alternate-v.base,v.price,v.fees,v.funding,v.exposure]);
+  }
+ }
+ downloadRows("sensitivityExport","chainl-lab-sensitivity.csv",records);
+}
+const poolLabel=x=>x?"排除 LAB 后递补":"流动性前 20";
+function showPace(){
+ const rows=research?.replay?.pace?.rows;
+ el("pace").hidden=!rows;
+ if(!rows)return;
+ const selection=el("paceYear").value,delay=Number(el("paceLag").value),pool=el("pacePool");
+ pool.disabled=!["all","2026"].includes(selection);
+ if(pool.disabled)pool.value="0";
+ const grouped=new Map();
+ for(const r of rows){
+  if((selection!=="all"&&String(r.year)!==selection)||r.lag!==delay||r.excluded!==(r.year===2026?Number(pool.value):0))continue;
+  if(!grouped.has(r.id))grouped.set(r.id,[]);
+  grouped.get(r.id).push(r);
+ }
+ const totals=[];
+ for(const group of grouped.values()){
+  const sum=key=>group.reduce((s,v)=>s+v[key],0);
+  const hours=sum("hours");
+  const weighted=key=>group.reduce((s,v)=>s+v[key]*v.hours,0)/hours;
+  const min=key=>Math.min(...group.map(v=>v[key]));
+  totals.push({name:group[0].name,hours,rate:weighted("rate"),count:sum("count"),positive:sum("positive"),low:min("low"),dd:sum("dd")/group.length,day:min("day"),debit:weighted("debit"),funding:weighted("funding"),stripped:weighted("stripped"),trimmed:weighted("trimmed"),stopped:100*sum("blocked")/(sum("blocked")+sum("placed")),group});
+ }
+ totals.sort((a,b)=>b.rate-a.rate);
+ const part=document.createDocumentFragment();
+ for(const r of totals){
+  const tr=document.createElement("tr");
+  addCell(tr,r.name);addNumber(tr,r.rate);addCell(tr,r.positive+" / "+r.count);
+  addNumber(tr,r.low);addCell(tr,value(r.dd,2)+"%");addNumber(tr,r.day);addCell(tr,value(r.debit,3));addCell(tr,value(r.funding,3));
+  addNumber(tr,r.stripped);addNumber(tr,r.trimmed);addCell(tr,value(r.stopped,2)+"%");part.append(tr);
+ }
+ el("paceBody").replaceChildren(part);
+ const first=totals[0];
+ el("paceTitle").textContent=(selection==="all"?"2023 至 2026 年":selection+" 年")+" · "+value(first.hours,0)+" 小时";
+ el("paceRange").textContent="当前条件下按每小时净收益排序，金额单位为 USDT。盈利组合数按年度、启动时点和延迟分别统计。";
+ el("paceSensitivity").textContent=first.name+"的首位收益来源为 "+first.group.map(x=>x.year+" 年 "+x.leader.replace(/USDT$/,"")).join("、")+"。";
+}
+for(const key of ["paceYear","pacePool","paceLag"])el(key).onchange=showPace;
+function showReplay(){
+ const data=research?.replay,section=el("replay");
+ section.hidden=!data;
+ if(!data)return;
+ const kind=el("replayKind").value,year=Number(el("replayYear").value),weekly=kind==="schedule";
+ const pool=el("replayPool"),capital=el("replayCapital");
+ pool.disabled=weekly||year!==2026;
+ capital.disabled=weekly;
+ if(pool.disabled)pool.value="0";
+ if(weekly)capital.value="0";
+ const lag=Number(el("replayLag").value),omit=Number(pool.value);
+ const available=data.tables.filter(r=>r.year===year&&r.kind===kind&&r.excluded===omit&&r.capital===Number(capital.value)&&r.lag===lag);
+ const block=document.createDocumentFragment();
+ for(const r of available){
+  const row=document.createElement("tr");
+  addCell(row,r.name);addNumber(row,r.rate);
+  if(r.arm)addNumber(row,r.change);else addCell(row,"对照");
+  addCell(row,r.arm?r.better+" / "+r.count:"—");
+  addNumber(row,r.low);addNumber(row,r.high);addCell(row,value(r.dd,2)+"%");
+  addNumber(row,r.day);addCell(row,value(r.debit,4));addCell(row,value(r.funding,4));
+  addCell(row,r.leader.replace(/USDT$/,"")+" · "+r.leading+"/"+r.count);block.append(row);
+ }
+ el("replayBody").replaceChildren(block);
+ const deadline=year===2026?"截至 12 月 24 日":"完整自然年";
+ el("replayPeriod").textContent=year+" 年 · "+deadline+" · "+value(available[0].hours,0)+" 小时";
+ el("replayBasis").textContent="以 10,000 USDT "+(weekly?"按月重新起算":"按年起算")+"，每行 "+available[0].count+" 组。金额单位为 USDT。增量以首行为对照，按相同起点和延迟计算。";
+ el("replayDD").textContent=weekly?"最差月内回撤均值":"平均最大回撤";
+ el("replayTerms").textContent=(weekly?"每月从 48 个起点分别回放。弱日为过去 12 个月平均净收益最低的星期几，计算时剔除最近 24 小时。共同弱日方案保留首次调仓，最后两项沿用此规则。":"每月从 6 个起点分别回放。入选复核只在下跌分支生效。持仓差异项在动量与资金费方向一致时参与选币、资金分配和相对收益比较。")+"最低和最高值来自不同起点与延迟，首位合约按贡献排第一的次数统计。各组共享行情。";
+ const sum=k=>available.reduce((n,r)=>n+r[k],0);
+ el("replayVolumes").textContent="各方案合计成交 "+value(sum("orders"),0)+" 笔，含部分成交 "+value(sum("partial"),0)+" 笔、到期结算 "+value(sum("expired"),0)+" 笔。另有 "+value(sum("missed"),0)+" 笔未成交。到期结算按存档价格和预计成本单列。";
+ const arms=data.arms.filter(r=>r.year===year&&r.excluded===omit&&r.mode===el("replayStress").value);
+ const part=document.createDocumentFragment();
+ for(const r of arms){
+  const row=document.createElement("tr");
+  addCell(row,r.name);addNumber(row,r.rate);
+  if(r.arm)addNumber(row,r.change);else addCell(row,"对照");
+  addCell(row,r.arm?value(r.lo,3)+" 至 "+value(r.hi,3):"—");
+  addCell(row,r.arm?r.better+" / "+r.count:"—");addCell(row,r.arm?r.months+" / 12":"—");
+  addCell(row,value(r.dd,2)+"%");addCell(row,r.arm?value(r.drift,2)+" 个百分点":"—");addNumber(row,r.day);part.append(row);
+ }
+ el("componentBody").replaceChildren(part);
+ el("replayMatched").textContent=year+" 年 · "+poolLabel(omit)+" · 每行 "+arms[0].count+" 组";
+ const q=data.quality;
+ el("replaySources").textContent="历史研究样本。按分钟同向主动成交均价计价，每分钟上限为该方向成交量的 5%，计入费用和规模冲击。常规调仓最多 15 分钟，期末提前 42 分钟按顺序平仓。四年核对 "+value(q.checks,0)+" 条合约小时记录，修订 "+value(q.minute_edits,0)+" 条交易期分钟记录和 "+q.hour_edits+" 条含预热期的小时记录。";
+ el("weightLimits").hidden=!data.limits;
+ if(data.limits){
+  const entries=data.limits.rows.filter(v=>v.year===year&&v.excluded===omit&&v.mode===el("replayStress").value);
+  const content=document.createDocumentFragment();
+  for(const v of entries){
+   const line=document.createElement("tr");addCell(line,v.name);addNumber(line,v.rate);
+   if(v.arm)addNumber(line,v.change);else addCell(line,"对照");
+   addCell(line,v.arm?v.better+" / "+v.count:"—");addCell(line,value(v.dd,2)+"%");addCell(line,v.arm?value(v.drift,2)+" 个百分点":"—");addNumber(line,v.day);
+   addCell(line,v.admitted===null?"—":v.admitted?"通过":"未通过");content.append(line);
+  }
+  el("limitBody").replaceChildren(content);
+ }
+}
+for(const key of ["replayKind","replayPool","replayCapital","replayYear","replayLag","replayStress"])el(key).onchange=showReplay;
+function executionCases(){
+ const sets=[research.annual,research.execution].filter(Boolean);
+ el("execution").hidden=!sets.length;
+ if(!sets.length)return;
+ const periods=sets.map(v=>v.first+" 起 "+v.hours/24+" 天");
+ const selected=choices("casePeriod",periods,periods[0]);
+ const result=sets[periods.indexOf(selected)];
+ el("caseSummary").textContent=result.cases+" 个回放情景 · "+value(result.fills,0)+" 条模拟成交记录";
+ const family=choices("caseFamily",[...new Set(result.rows.map(v=>v.family))],"分批动量");
+ const group=result.rows.filter(v=>v.family===family);
+ const cap=choices("caseCap",[...new Set(group.map(v=>v.cap))],"固定");
+ const available=group.filter(v=>v.cap===cap);
+ showSensitivity(result,available);
+ const out=document.createDocumentFragment();
+ for(const v of available){
+  const tr=document.createElement("tr");const first=addCell(tr,""),label=document.createElement("span");label.className="studyName";label.textContent=v.rule;first.append(label);
+  for(const metric of [v.estimate,v.rate,v.minute,v.three,v.worst,v.best])addNumber(tr,metric);
+  addCell(tr,v.positive+" / "+result.starts);addCell(tr,value(v.drawdown,2)+"%");addCell(tr,value(v.fees));addCell(tr,value(v.funding));out.append(tr);
+ }
+ el("caseRows").replaceChildren(out);
+ el("caseRange").textContent=result.first+" 至 "+result.until+"（不含结束日） · 单位 USDT/小时 · "+result.hours+" 小时";
+ const perMonth=available[0].reset==="逐月"||family.startsWith("持仓多空比")||family.startsWith("全体账户逆向");
+ const review=available.find(v=>v.matched&&v.rule!=="原规则");
+ const impact=el("caseEffect");
+ impact.hidden=!review;
+ if(review){
+  const pair=review.matched[0];
+  const span=pair.months?"28 日区块重抽样的 95% 区间为 ["+value(pair.months[0])+", "+value(pair.months[1])+"]。最高 3 天的增量归零后为 "+value(pair.trim[1])+" USDT/小时。":"";
+  impact.textContent="相对原规则，整点调仓每小时净收益变化 "+value(pair.net)+" USDT，6 个起点中有 "+pair.better+" 个改善。"+span;
+ }
+ const proof=el("caseProof");
+ proof.hidden=!result.counts;
+ if(result.counts){
+  const c=result.counts;
+  const wait=result.supplement;
+  const extra=wait.length?"其中 "+wait.length+" 笔在常规窗口内未匹配，另取首个可承接委托数量的盘口，最长额外等待 "+Math.max(...wait.map(v=>v.wait))+" 秒。":"";
+  proof.textContent="该时段共计盘口 "+value(c.book,0)+" 笔，聚合成交 "+value(c.tape+c.slow,0)+" 笔，合约到期按结算规则计价 "+value(c.expired,0)+" 笔。"+extra+(perMonth?"最大回撤取各起点及各月中的最大值。":"最大回撤按连续净值计算，取各起点中的最大值。");
+ }
+ el("caseBasis").textContent=(perMonth?"每月独立投入 10,000 USDT。":"各起点以 10,000 USDT 连续回放，按月更新合约池。")+"先按盘口可见深度计价，缺失时最多使用同方向公开成交量的 5%，最长匹配 "+value(result.max_seconds/60,0)+" 分钟。"+(family.endsWith("换仓")?"持仓优先时，原有合约在候选排名中享有指定名次或评分优势。":"");
+ const header=["组合","规则","仓位上限","估算每小时","整点成交每小时","延后60秒","延后180秒","整点最低","整点最高","盈利起点数","每小时成本","每小时资金费净支出","成交笔数","未匹配数","最大回撤%","开始日期","截止日期（不含）","自然小时数","本金重置","整点增量","改善起点数","28日区块下界","28日区块上界"];
+ downloadRows("caseExport","chainl-execution-"+result.first+".csv",[header,...result.rows.map(v=>[v.family,v.rule,v.cap,v.estimate,v.rate,v.minute,v.three,v.worst,v.best,v.positive,v.fees,v.funding,v.fills,v.missing,v.drawdown,result.first,result.until,result.hours,v.reset,v.matched?.[0].net,v.matched?.[0].better,v.matched?.[0].months?.[0],v.matched?.[0].months?.[1]])]);
+}
+el("casePeriod").onchange=executionCases;
+el("sensitivityDelay").onchange=executionCases;
+el("caseFamily").onchange=executionCases;
+el("caseCap").onchange=executionCases;
+let forwardData=null,forwardPending=false;
+function forwardLink(){
+ if(location.hash==="#forward"&&forwardData){
+  el("forward").open=true;
+  el("forward").scrollIntoView({block:"start"});
+ }
+}
+function forwardTable(){
+ const study=forwardData;
+ if(!study)return;
+ const rows=study.rows;
+ const pool=el("forwardSubset").value;
+ const candidates=new Set([study.reference,study.primary,"blend-half","blend-third","paired-third"]);
+ const groups=new Set(["positions-6h","positions-12h","positions-24h","relative-ratio-buffer","global-accounts","global-accounts-buffer"]);
+ const show=rows.filter(r=>pool==="all"||(pool==="candidate"?candidates.has(r.id):pool==="position"?groups.has(r.id):!groups.has(r.id)&&!candidates.has(r.id)));
+ const lead=rows.find(r=>r.id===study.primary);
+ const latest=study.hours>0;
+ const range=stamp=>time(stamp+8*3600).slice(5,16);
+ el("forwardTime").textContent=rows.length+" 个账户 · "+(study.finished?"已结束":"已结算 "+study.hours+" 小时")+" · 截至北京时间 "+range(study.through);
+ el("forwardContext").textContent="每账户初始 "+value(study.capital,0)+" USDT，统一从空仓开始。"+range(study.first)+" 至 "+range(study.last)+" 北京时间。"+(latest?rows.filter(r=>r.net>0).length+" / "+rows.length+" 个账户净收益为正。":"已记录首批模拟交易，等待首小时结算。");
+ el("forwardLead").textContent=!latest?"本轮包含既有策略和通过历史回放筛选的四个候选。":lead.different===0?"主要候选与原配置在已结算区间内持仓相同。":lead.name+"相对原配置的累计净收益变化为 "+value(lead.delta,3)+" USDT，持仓不同的时段共 "+lead.different+" 小时。";
+ el("forwardScope").textContent="表中显示 "+show.length+" 个账户。"+(study.finished?"最后一小时按可平仓净值结算。":"新一小时已记录 "+rows.reduce((n,r)=>n+r.pending,0)+" 笔模拟成交，将在该小时结束后计入收益。");
+ const target=document.createDocumentFragment();
+ for(const r of show){
+  const line=document.createElement("tr");
+  const label=addCell(line,r.name);
+  label.className="studyName";
+  addNumber(line,r.rate);addNumber(line,latest?r.net:null);addNumber(line,r.last);
+  addCell(line,latest?value(r.drawdown,2)+"%":"—");
+  if(r.id===study.reference)addCell(line,"对照");else addNumber(line,latest?r.delta:null);
+  addCell(line,r.overlap==null?"—":value(r.overlap*100,1)+"%");
+  addCell(line,r.fills);addCell(line,value(r.debit,3));addCell(line,value(r.funding,3));
+  addCell(line,r.leader?r.leader.replace(/USDT$/,""):"—");addNumber(line,r.leader?r.top:null);
+  target.append(line);
+ }
+ el("forwardTable").replaceChildren(target);
+ for(const [id,path] of [["forwardRanks","ranking"],["forwardInstruments","instruments"],["forwardHours","periods"],["forwardSignals","signals"]]){
+  el(id).href="/api/forward/"+path+".csv?through="+study.through;
+ }
+}
+async function refreshForward(){
+ if(forwardPending)return;
+ forwardPending=true;
+ try{
+  const response=await fetch("/api/forward",{cache:"no-store"});
+  if(response.status===204&&!forwardData)return;
+  if(!response.ok||response.status===204)throw Error();
+  const current=await response.json();
+  if(!current.rows?.length||current.through<current.first||current.through>current.last)throw Error();
+  if(forwardData&&current.through<forwardData.through)throw Error();
+  const first=!forwardData;
+  const changed=first||current.through!==forwardData.through;
+  forwardData=current;
+  forwardTable();
+  if(changed)window.dispatchEvent(new Event("forward-updated"));
+  el("forward").hidden=false;
+  el("forwardStatus").textContent=!current.finished&&Date.now()/1000-current.through>4200?"本次结算正在复核，表格保留上一次已核验结果。":"";
+  if(first)forwardLink();
+ }catch{el("forwardStatus").textContent="读取同一起点模拟数据失败，保留已有结果。"}
+ finally{forwardPending=false;}
+}
+el("forwardSubset").onchange=forwardTable;
+window.addEventListener("hashchange",forwardLink);
+refreshForward();
+setInterval(refreshForward,60000);
+function deepLink(){
+ if(!research)return;
+ const id=location.hash.slice(1);
+ if(["factors","experiments","confirmation","positions","execution","replay","pace"].includes(id)&&!el(id).hidden){
+  el(id).open=true;
+  el(id).scrollIntoView({block:"start"});
+ }
+}
+async function studies(){
+ if(studyLoading)return;
+ studyLoading=true;
+ try{
+  const res=await fetch("/api/studies",{cache:"no-store"});
+  if(res.status===204)return;
+  if(!res.ok)throw Error();
+  const next=await res.json();
+  const first=!research;
+  research=next;
+  el("experiments").hidden=!next.common.length;
+  el("factors").hidden=!next.factors.length;
+  refreshStudy();refreshFactors();refreshEntry();plotPositions();executionCases();showReplay();showPace();
+  el("studyWarning").textContent=next.positions?.live?.finished?"本组模拟已结束，表中保留完整对照结果。":Date.now()-Date.parse(next.end)>3900000?"对照数据尚未更新，表中保留上一次已核验结果。":"";
+  if(first)deepLink();
+ }catch{
+  el("studyWarning").textContent="读取研究数据失败，表中保留上一次已核验结果。";
+ }finally{studyLoading=false;}
+}
+for(const id of ["studyWindow","studyGroup"])el(id).onchange=refreshStudy;
+for(const id of ["factorScope","factorModel","factorCap","factorYear"])el(id).onchange=refreshFactors;
+window.addEventListener("hashchange",deepLink);
+studies();
+setInterval(studies,60000);
+let openedSync=false;
+function showTrial(state){
+ const box=el("synchronized");
+ box.hidden=!state;
+ if(!state)return;
+ const best=state.rows[0];
+ const label=key=>accountNames[key]||"模拟账户";
+ el("syncLeader").textContent=state.rows.length+" 组 · "+(state.hours?"已结算 "+state.hours+" 小时 · "+label(best.group)+" 领先，每小时 "+value(best.rate)+" USDT":"等待第一个完整小时");
+ el("syncPeriod").textContent=time(state.first).slice(0,16)+" 至 "+time(state.through).slice(0,16)+" UTC"+(state.finished?" · 已结束":"");
+ el("syncCosts").hidden=!state.hours;
+ el("syncHours").hidden=!state.hours;
+ el("syncRows").innerHTML=state.rows.map(x=>"<tr><td>"+label(x.group)+"<small>"+x.model.slice(0,10)+"</small></td><td>"+money(x.rate)+"</td><td>"+money(state.hours?x.net:null)+"</td><td>"+money(x.last)+"</td><td>"+(state.hours?value(x.drawdown,2)+"%":"—")+"</td><td>"+x.positions+"</td><td>"+x.fills+"</td></tr>").join("");
+ el("syncTerms").textContent="所有策略同时从空仓和 "+value(state.capital,0)+" USDT 开始。同一合约在同一轮使用相同的盘口、手续费与资金费率。每小时收益包含空仓时间，期末按可见深度估算平仓净值。相同信号在触发条件分化前可能并列。";
+ if(!openedSync&&location.hash==="#synchronized"){
+  box.open=true;
+  box.scrollIntoView({block:"start"});
+  openedSync=true;
+ }
+}
+function policySummary(p){
+ if(!p)return "";
+ const pct=x=>Number((x*100).toFixed(3))+"%";
+ const text=[], c=p.cycle, cap=p.limits, rule=p.selloff, dir=p.signal;
+ if(c){
+  let score="偏度";
+  if(c.ranking){
+   score="标准化偏度";
+   if(c.ranking.momentum)score+="加 "+c.ranking.momentum+" 倍标准化动量得分（含资金费率）";
+   if(c.ranking.volatility)score+="加 "+c.ranking.volatility+" 倍标准化对数波动率";
+  }
+  text.push("每 "+c.check+" 小时检查 "+c.symbol.replace(/USDT$/,"")+" 近 "+c.days+" 日涨跌幅。跌幅超过 "+pct(c.loss)+" 时，每 "+c.stride+" 小时按"+score+"选取分数最低的 "+c.count+" 个币做空。");
+ }
+ if(p.check)text.push("常规多空和岭回归仓位每 "+p.check+" 小时分批更新。");
+ if(p.adaptive){
+  const a=p.adaptive;
+  const spacing=a.spacing||p.neutral_stride;
+  if(spacing<p.neutral_stride)text.push("多空组合分为 "+p.neutral_stride/spacing+" 份，每 "+spacing+" 小时更新一份，各份信号分别计算后合并。");
+  text.push("每份信号按此前 "+a.hours+" 小时内结算的多空组合表现调整占比，持有期为 "+p.neutral_stride+" 小时。平均收益在 "+pct(-a.sensitivity)+" 至 "+pct(a.sensitivity)+" 之间时，占比从 0% 线性升至 "+pct(2*p.neutral)+"，超出范围时沿用对应端点。");
+ }else if(p.neutral)text.push("目标额度中 "+pct(p.neutral)+" 来自动量多空组合，同一合约的对向仓位相抵，再按总额度和单币上限分配。");
+ if(p.relative_share){
+  const r=p.relative_share;
+  const option=r.short?"多空组合或岭回归空头组合":"多空组合";
+  text.push("净空头超过 "+pct(r.net_short)+" 时，比较此前 "+r.hours+" 个完整小时的独立净收益。相对分数高于 "+r.cutoff+" 时，最多向"+option+"分配 "+pct(r.limit)+" 的预算。");
+ }
+ if(cap&&cap.contract_loss!=null)text.push("每 "+cap.check+" 小时估算空头反弹至过去 "+cap.period+" 小时高点时的损失。目标仓位在该情景下的单币和组合损失上限分别为调仓额度的 "+pct(cap.contract_loss)+" 和 "+pct(cap.portfolio_loss)+"。");
+ else if(cap)text.push("每 "+cap.check+" 小时检查各币种，价格较过去 "+cap.period+" 小时高点回落至少 "+pct(cap.drop)+" 时，该币种目标空头仓位最多占可用额度 "+pct(cap.maximum)+"。");
+ const limit=rule?"当市场普跌且净空头比例超过 "+pct(rule.net_short)+" 时，减少空头至与多头等额。":"";
+ const turn=dir?"每 "+dir.check+" 小时评估未来 "+dir.horizon+" 小时的市场方向，评分高于 "+dir.threshold+" 且净空头比例超过 "+pct(dir.net_short)+" 时改为等权多头。":"";
+ text.push(dir&&dir.first?turn+limit:limit+turn);
+ return text.join("");
+}
+function plot(d,stats){
+ const periods=d.combined||[];
+ const ticks=d.hourly_totals.filter(r=>!periods.some(x=>x.start+3600===r.end)).map(r=>{
+  const span=periods.find(x=>x.end===r.end);
+  return span?{end:r.end,net:span.net,length:7200}:r;
+ });
+ const show=stats.sum!=null&&ticks.length&&ticks.every(h=>h.net!=null);
+ el("curve").hidden=!show;
+ if(!show)return;
+ const balances=[stats.sum-sum(ticks.map(t=>t.net))];
+ for(const h of ticks)balances.push(balances.at(-1)+h.net);
+ const stamps=[ticks[0].end-(ticks[0].length||3600),...ticks.map(h=>h.end)];
+ const fmt=t=>time(t).slice(5,16);
+ el("curveRange").textContent=fmt(stamps[0])+" 至 "+fmt(stamps.at(-1))+" UTC　·　单位 USDT";
+ const width=Math.max(240,el("netchart").clientWidth-32), last=balances.length-1;
+ const bottom=Math.min(0,...balances), top=Math.max(0,...balances), range=top-bottom||1;
+ const x=i=>65+(width-82)*(stamps[i]-stamps[0])/(stamps[last]-stamps[0]), y=v=>14+100*(top-v)/range;
+ const stroke=balances.at(-1)>=0?"#00765a":"#b43838";
+ const path=balances.map((v,i)=>(!i||stamps[i]-stamps[i-1]>3600?"M":"L")+x(i)+","+y(v)).join(" ");
+ let svg='<svg role="img" aria-label="逐小时累计净收益" viewBox="0 0 '+width+' 152">';
+ const levels=[top||(!bottom?1:0),bottom];
+ if(top>0&&bottom<0&&Math.min(top,-bottom)>range*.2)levels.push(0);
+ for(const level of levels){
+  const py=top===bottom?(level?14:114):y(level);
+  svg+='<path d="M65 '+py+' H'+(width-12)+'" stroke="#dce6ed"/><text x="56" y="'+(py+4)+'" text-anchor="end">'+value(level,2)+'</text>';
+ }
+ if(!top&&!bottom)svg+='<path d="M65 114 H'+(width-12)+'" stroke="'+stroke+'"/>';
+ else svg+='<path d="'+path+'" stroke-width="2.1" fill="none" stroke="'+stroke+'"/>';
+ const skip=Math.ceil(last/Math.max(1,Math.floor((width-92)/76)));
+ for(let i=0;i<=last;i++){
+  const py=top===bottom?114:y(balances[i]);
+  svg+='<circle class="dot" cx="'+x(i)+'" cy="'+py+'" r="3.2" fill="'+stroke+'" stroke="#fff"><title>'+fmt(stamps[i])+' UTC　'+value(balances[i])+' USDT</title></circle>';
+  if(i===last||(i%skip===0&&last-i>=skip))svg+='<text x="'+x(i)+'" y="140" text-anchor="'+(i===last?"end":i?"middle":"start")+'">'+time(stamps[i]).slice(11,16)+'</text>';
+ }
+ el("netchart").innerHTML=svg+"</svg>";
+}
+function executionReview(d){
+ el("review").hidden=!d.audit;
+ if(!d.audit)return;
+ const a=d.audit, report=d.reports.test;
+ el("sizing").textContent=(a.previous_nav?"调仓依据上一小时结算净值，本期资金费按调仓前持仓计算。":"")+(a.feedback?"逐笔重算成交成本，并用更新后的净值计算后续仓位。":"按原订单数量重新计价。");
+ el("windows").textContent=a.extended?"默认成交窗口 30 秒，整点情景有 "+a.depth["0"].extended+" 笔需要延长至最多 5 分钟。":"成交窗口 30 秒。";
+ const c=a.concentration;
+ el("concentration").hidden=!c;
+ if(c)el("concentration").textContent="整点成交下，最佳日 "+c.best_day+" 净赚 "+value(c.best_net,2)+" USDT。保留全部小时，最佳日按零计算为 "+value(c.ex_day)+" USDT/小时，最佳三天均按零计算为 "+value(c.ex_three)+" USDT/小时。";
+ const sensitivity=a.stress_check;
+ el("recheck").hidden=!sensitivity;
+ if(sensitivity)el("recheck").textContent="整点模拟平均持仓金额 "+value(sensitivity.gross,2)+" USDT。另行回放两种情景，排除的仓位保留现金，逐笔重算后续交易。"+sensitivity.date+" 全天空仓时，每小时净收益为 "+value(sensitivity.skip_day)+" USDT。全程不持有 EVAA 时为 "+value(sensitivity.skip_symbol)+" USDT。";
+ el("phase").hidden=!a.phase;
+ if(a.phase)el("phase").textContent="按标准成本把每月启动时间依次推迟 0 至 "+(a.phase.count-1)+" 小时，保留空仓时间。上述 85 天内 "+a.phase.positive+" / "+a.phase.count+" 个起点盈利，每小时净收益的中位数为 "+value(a.phase.median)+" USDT，最低为 "+value(a.phase.worst)+" USDT。";
+ el("executionRange").textContent=report?report.first_utc.slice(0,10)+" 至 "+report.end_utc.slice(0,10)+"（不含结束日）":"";
+ el("depthRows").innerHTML=Object.entries(a.depth).map(([lag,r])=>"<tr><td>"+lag+" 秒</td><td>"+r.book_count+"</td><td>"+r.tape_count+"</td><td>"+(r.trades-r.matched)+"</td><td>"+value(r.cost,2)+"</td><td>"+money(r.net)+"</td><td>"+value(r.max_dd_pct,2)+"%</td><td>"+money(r.usdt_per_hour)+"</td></tr>").join("");
+ el("longTest").hidden=!a.complete;
+ if(a.complete)el("longTest").textContent="2022 年 1 月 1 日至 2026 年 12 月 24 日连续模拟，保留每月启动前的空仓时间。"+a.complete.count+" 个启动时点的每小时净收益中位数为 "+value(a.complete.median)+" USDT，最差起点为 "+value(a.complete.worst)+" USDT，最大回撤最高为 "+value(a.complete.drawdown,2)+"%。";
+ el("roll").hidden=!a.windows;
+ if(a.windows){
+  el("rollRange").textContent=a.windows.start+" 至 "+a.windows.end+"（不含结束日） · 每次本金 "+value(d.capital,0)+" USDT";
+  el("rollRows").innerHTML=a.windows.periods.map(r=>"<tr><td>"+r.months+" 个月</td><td>"+r.positive+" / "+r.count+"</td><td>"+money(r.median)+"</td><td>"+money(r.lower)+"</td><td>"+money(r.weighted)+"</td><td>"+money(r.stress)+"</td><td>"+value(r.drawdown,2)+"%</td></tr>").join("");
+ }
+ el("priorRows").innerHTML=a.prior.map(r=>"<tr><td>"+r.year+"</td><td>"+r.hours+"</td><td>"+money(r.net)+"</td><td>"+value(r.drawdown,2)+"%</td><td>"+(r.count==null?"—":r.failures+" / "+r.count)+"</td><td>"+money(r.stress)+"</td><td>"+money(r.later)+"</td><td>"+money(r.rate)+"</td></tr>").join("");
+}
+let comparison=[],selectedGroup="",sortField="shared_rate",increasing=false;
+const headers=Array.from(document.querySelectorAll("#compare button[data-key]"));
+function renderComparison(){
+ const rows=comparison.slice().sort((a,b)=>{
+  const x=a[sortField],y=b[sortField];
+  if(x==null||y==null)return Number(x==null)-Number(y==null);
+  return increasing?x-y:y-x;
+ });
+ for(const header of headers){
+  if(header.dataset.key===sortField)header.parentElement.setAttribute("aria-sort",increasing?"ascending":"descending");
+  else header.parentElement.removeAttribute("aria-sort");
+ }
+ el("summary").innerHTML=rows.map(x=>'<tr class="'+(x.group===selectedGroup?"picked":"")+'"><td><a href="?group='+encodeURIComponent(x.group)+'">'+(accountNames[x.group]||"模拟账户")+'</a><small>'+x.group+'</small></td><td>'+time(x.begin).slice(5,16)+'</td><td>'+x.positions+'</td><td>'+x.complete+(x.missing?"（缺 "+x.missing+"）":"")+'</td><td>'+money(x.last)+'</td><td>'+money(x.sum)+'</td><td>'+money(x.rate)+'</td><td>'+money(x.shared_rate)+'</td><td>'+(x.drawdown==null?"—":value(x.drawdown,2)+"%")+'</td></tr>').join("");
+}
+for(const header of headers)header.onclick=()=>{
+ const key=header.dataset.key;
+ increasing=key===sortField?!increasing:key==="drawdown";
+ sortField=key;
+ renderComparison();
+};
+let request=0;
+async function load(){
+ const ver=++request, selected=el("model").value||new URLSearchParams(location.search).get("group")||"";
+ try{
+ const res=await fetch("/api/watch?group="+encodeURIComponent(selected),{cache:"no-store"});
+ if(!res.ok)throw Error();
+ const d=await res.json(),group=d.group;
+ if(ver!==request)return;
+ if(el("model").dataset.available!==d.groups.join(",")){
+  const categories=[["限仓策略",guarded],["利润再投入",x=>x.startsWith("growth-")],["固定本金",x=>x.startsWith("ridge-")||x.startsWith("rate")],["等权对照",x=>x.startsWith("equal-")],["其他对照",()=>true]];
+  const sections=categories.map(([label])=>{const section=document.createElement("optgroup");section.label=label;return section;});
+  for(const key of d.groups){
+   const number=categories.findIndex(([,test])=>test(key));
+   sections[number].append(new Option(accountNames[key]||key,key,key===group,key===group));
+  }
+  el("model").replaceChildren(...sections.filter(x=>x.children.length));
+  el("model").dataset.available=d.groups.join(",");
+ }
+ const bad=d.stale_engine||d.age>45||d.rows.some(r=>r.price==null);
+ el("fresh").className=bad?"old":"";
+ el("fresh").textContent=(d.stale_engine?"账户结算延迟":bad?"行情延迟":"行情更新")+"　"+time(d.asof/1000+8*3600)+" 北京时间";
+ el("meta").textContent=(accountNames[group]||group)+"　·　开始于 "+time(d.first)+" UTC　·　有效小时 "+d.valid+" / "+d.completed+"　·　版本 "+d.version;
+ const valuation=[];
+ for(const [t,record] of Object.entries(d.valuation_sources||{})){
+  if(record.synchronized)valuation.push(time(Number(t)).slice(5,16)+" UTC 使用同期留存的盘口估值。"+(record.missed_rebalance?"该轮跳过调仓，持仓未变。":""));
+ }
+ for(const block of d.combined||[])valuation.push(time(block.start).slice(5,16)+" 至 "+time(block.end).slice(5,16)+" UTC 两小时合计净收益 "+value(block.net)+" USDT。中间盘口缺失，单小时留空，回撤按可核对的端点计算。");
+ if(d.completed>d.valid+2*(d.combined?.length||0))valuation.push("部分时点缺少估值，暂缓汇总。");
+ el("valuationStatus").hidden=!valuation.length;
+ el("valuationStatus").textContent=valuation.join(" ");
+ const description=policySummary(d.policy);
+ el("guardRule").hidden=!description;
+ el("guardRule").textContent=description;
+ const net=d.rows.every(r=>r.nav!=null)?sum(d.rows.map(r=>r.nav)):null;
+ const rate=d.comparisons.find(x=>x.group===d.group);
+ el("stats").innerHTML=stat("每小时平均净收益 · USDT",money(rate.rate))+stat("每小时净收益 · 基点",money(rate.bps))+stat("已结算净收益",money(rate.sum))+stat("含未平仓的净收益",money(net))+stat("最大回撤",rate.drawdown==null?"—":value(rate.drawdown,2)+"%");
+ plot(d,rate);
+ executionReview(d);
+ showTrial(d.synchronized);
+ const overlap=d.comparisons.find(x=>x.shared>0);
+ el("shared").textContent=overlap?time(overlap.shared_start).slice(5,16)+" 至 "+time(overlap.shared_end).slice(5,16)+" UTC · 共同 "+overlap.shared+" 小时，含空仓时间":"等待首个共同结算时段";
+ const comparable=d.comparisons.every(x=>x.shared>0);
+ el("costs").hidden=!comparable;
+ el("costLegs").hidden=!comparable;
+ el("costLegs").href="/api/costs.csv?group="+encodeURIComponent(group);
+ const pool=d.universe==="liquidity"?"月度成交额前 20 · "+(d.policy==null?"暂缺可核对的定仓参数":d.policy.reinvest?"按当前净值配置，利润再投入":"持仓总额受初始本金和当前净值限制"):"启动时按单价选定的 20 个合约";
+ el("exposure").innerHTML="<span>"+pool+"</span><span>总持仓金额 "+value(d.gross,2)+" USDT　·　多头减空头 "+value(d.exposure,2)+" USDT</span>";
+ el("ranking").innerHTML=d.price_rank.map(r=>"<tr><td>"+r.rank+"</td><td>"+r.symbol+"</td><td>"+quote(r.price,r.tick)+"</td><td>"+money(r.change)+(r.change==null?"":"%")+"</td><td>"+quote(r.bid,r.tick)+"</td><td>"+quote(r.ask,r.tick)+"</td><td>"+value(r.spread,2)+"</td><td>"+line(r.trend)+"</td></tr>").join("");
+ const labels=[...Array(5-d.period_ends.length).fill("—"),...d.period_ends.map(t=>time(t).slice(11,16))];
+ el("title").innerHTML="<tr>"+["合约","最新成交价","近 6 小时","点差 bp","模拟持仓","累计净收益","本小时",...labels,"每小时平均"].map(s=>"<th>"+s+"</th>").join("")+"</tr>";
+ el("symbols").innerHTML=d.rows.map(r=>"<tr><td>"+r.symbol+"</td><td>"+quote(r.price,r.tick)+"</td><td>"+line(r.trend)+"</td><td>"+value(r.spread,2)+"</td><td>"+(r.direction>0?"多头 "+value(r.direction,4):r.direction<0?"空头 "+value(-r.direction,4):"空仓")+"</td><td>"+money(r.nav)+"</td><td>"+money(r.current)+"</td>"+[...Array(5-r.recent.length).fill(null),...r.recent].map(x=>"<td>"+money(x)+"</td>").join("")+"<td>"+money(r.per_hour)+"</td></tr>").join("");
+ el("days").innerHTML=d.days.length?d.days.map(x=>"<tr><td>"+time(x.end-1).slice(0,10)+"</td><td>"+x.positive+" 个盈利</td><td>"+money(x.pnl)+" USDT</td></tr>").join(""):"<tr><td class='na'>等待首个完整交易日</td></tr>";
+ el("export").href="/api/hourly.csv?group="+encodeURIComponent(group);
+ comparison=d.comparisons; selectedGroup=group; renderComparison();
+ el("hourly").hidden=!d.completed;
+ el("byHour").innerHTML=d.hourly_totals.slice().reverse().map(x=>"<tr><td>"+time(x.end).slice(5,16)+"</td><td>"+money(x.net)+"</td><td>"+money(x.realized)+"</td><td>"+(x.net==null?"—":x.positive+" / "+d.rows.length)+"</td></tr>").join("");
+ el("holdout").hidden=!d.holdout;
+ if(d.holdout){
+  const r=d.holdout;
+  el("holdoutDates").textContent=r.first_utc.slice(0,10)+" 至 "+r.end_utc.slice(0,10)+"（不含结束日） · 分钟线模拟，成交顺序另行复核";
+  el("checks").innerHTML=historyRows(r.cases,{minute:"分钟线，整点成交",delayed:"延迟 1 分钟",adverse:"延迟 1 分钟并加大成本"});
+ }
+ const kinds={later:"再延迟一根 K 线",test:"标准成本",stress:"加大成本",minutes:"1 分钟成交复核"};
+ el("backtests").hidden=!d.reports.test;
+ if(d.reports.test){
+  const ref=d.reports.test;
+  el("range").textContent=ref.first_utc.slice(0,10)+" 至 "+ref.end_utc.slice(0,10)+"（不含结束日） · 历史样本，独立于实时模拟";
+  el("historical").innerHTML=historyRows(d.reports,kinds);
+ }
+ el("notes").textContent="模拟本金 "+value(d.capital,0)+" USDT。每小时净收益按累计已结算净收益除以完整自然小时数计算，缺失时暂停统计。盘中使用买卖报价估算平仓净值，整点结算按可见盘口深度计算。已发生手续费 "+value(d.fees)+" USDT，资金费净支出 "+value(d.funding)+" USDT。"+(d.pending_funding?"资金费待核对。":"")+"缺失值显示为 —，零收益不计盈利。排名变化不替换既定样本。";
+ }catch{el("fresh").className="old"; el("fresh").textContent="未能获取最新数据，保留上次读数";}
+}
+el("model").onchange=()=>{history.replaceState(null,"","?group="+encodeURIComponent(el("model").value));load();}; load(); setInterval(load,10000);
+</script>
+<script src="/research.js" defer></script>
+<script src="/strategy-history.js" defer></script>
+<script src="/forward-diagnosis.js" defer></script>
+<script src="/recent.js" defer></script>
+<script src="/funds.js" defer></script>
+</body></html>
