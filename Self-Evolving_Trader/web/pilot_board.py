@@ -7,6 +7,7 @@ import math
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from .prompt_board import arrivals
+from sim.feedback_snapshot import inspect_board
 from .validation_board import HEADERS
 from sim.study_snapshot import require, number
 
@@ -128,6 +129,27 @@ def attach(app, root):
     base = root / "pressure-review" / "pilot-board"
     static = Path(__file__).with_name("static")
 
+    @app.get("/api/pilot/feedback")
+    def feedback(download: bool = False):
+        folder = base.parent / "feedback-board"
+        try:
+            files = sorted(
+                f
+                for f in folder.glob("*.json")
+                if len(f.stem) == 13 and f.stem.isascii() and f.stem.isdigit() and f.is_file()
+            )
+            if not files:
+                raise HTTPException(status_code=503, detail="尚未发布策略反馈")
+            data = inspect_board(files[-1])
+            headers = dict(HEADERS)
+            if download:
+                headers["Content-Disposition"] = (
+                    f'attachment; filename="chainl-feedback-{files[-1].stem}.json"'
+                )
+            return JSONResponse(content=data, headers=headers)
+        except (OSError, KeyError, IndexError, ValueError, TypeError, OverflowError) as error:
+            raise HTTPException(status_code=503, detail="复盘记录未通过校验") from error
+
     @app.get("/pilot")
     def display():
         return FileResponse(static / "pilot.html", media_type="text/html", headers=HEADERS)
@@ -161,10 +183,19 @@ def attach(app, root):
             if t == stamps[-1]:
                 try:
                     prompt = arrivals(base, payload, now)
-                except (OSError, KeyError, TypeError, ValueError, IndexError, OverflowError, ZeroDivisionError):
+                except (
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                    IndexError,
+                    OverflowError,
+                    ZeroDivisionError,
+                ):
                     prompt = dict(records=[], current=None, validUntil=0, error="意向核验失败，暂停新增")
             return JSONResponse(
-                content=dict(**payload, stamps=stamps, asof=now, live=observed, prompt=prompt), headers=HEADERS
+                content=dict(**payload, stamps=stamps, asof=now, live=observed, prompt=prompt),
+                headers=HEADERS,
             )
         except (OSError, KeyError, IndexError, ValueError, TypeError, OverflowError) as error:
             raise HTTPException(status_code=503, detail="模拟资料未通过完整性核验") from error

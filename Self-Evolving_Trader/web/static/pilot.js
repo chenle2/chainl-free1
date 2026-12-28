@@ -10,7 +10,7 @@
   const tone=n=>n>1e-9?"positive":n< -1e-9?"negative":"";
   const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
   const side=q=>Number(q)>0?"多头":"空头";
-  let view="now",state=null,sequence=0,orders=[],fetched=0;
+  let view=new URLSearchParams(location.search).get("review")==="1"?"feedback":"now",state=null,sequence=0,orders=[],fetched=0;
   function make(parent,tag,text,cls){
     const item=document.createElement(tag);
     if(text!==undefined)item.textContent=text;
@@ -186,6 +186,54 @@
     put("mainFoot","每行按对应条件独立核算，已有仓位不叠加。按剩余保护额度向下取整，交易所逐仓倍数仍为 1 倍。空仓起步仅测算一次，未记入模拟账本。"+(skips.length?" 扩大数量时跳过 "+skips.join("、"):""));
   }
 
+  let follow=null,reviewEpoch=0;
+  function feedback(){
+    heading("币安模拟盘 · 完整净收益","逐仓 1 倍 · 虚拟资金 80 USDT","亏损记录的处理","以独立账户时间段分类。跨策略同一行情有关联，缺失数据单列。");
+    table("primary",["记录","金额"],[]);table("more",["证据","记录"],[]);
+    put("mainFoot","");
+    if(!follow){put("notice","正在核对模拟盘与训练记录…");return;}
+    const v=follow.venue,c=follow.coverage;
+    const fmt=ms=>clock(Math.floor(ms/1000)).slice(5);
+    const balance=v.nav==null?"待核对":num(v.nav,6);
+    fact("账户净值",balance,"含启动测试及信号交易");
+    fact("每小时净收益",v.valid?gain(v.perHour,6):"待核对",num(v.hours,3)+" 小时 · 含等待",v.valid?tone(v.perHour):"");
+    fact("启动测试净贡献",gain(v.contributions["流程"],6),"费用合计 "+num(v.fee,6),tone(v.contributions["流程"]));
+    const active=v.contributions["信号"]+(v.unrealized||0);
+    fact("信号净贡献",v.valid?gain(active,6):"待核对","未平仓 "+v.openCount+" 笔",v.valid?tone(active):"");
+    const rejects=v.checks.filter(x=>x.kind==="信号拒绝"||x.kind==="放弃");
+    const no=rejects.map(x=>fmt(x.time).slice(6)+" "+(x.name||"")+" "+(x.reason||x.kind));
+    put("notice",fmt(v.start)+" 至 "+fmt(v.through)+" 北京时间。"+(no.length?"跳过 "+no.join("，")+"。":"")+"未成交机会不计入已实现收益。");
+    const rows=v.orders.map(x=>({values:[fmt(x.first).slice(6),x.name,x.purpose==="流程"?"启动测试":"策略信号",px(x.quantity),px(x.entry),px(x.exit),num(x.cost,7),[gain(x.net,7),x.net],x.reason]}));
+    table("primary",["时间","合约","归属","数量","均价","退出均价","手续费","净收益","退出原因"],rows);
+    put("mainFoot","成交损益 "+gain(v.priceContribution,7)+"，资金费影响 "+gain(v.funding,7)+"，扣费后已实现 "+gain(v.settled,7)+" USDT。此账户与公开盘口模拟分别核算。");
+    put("subheading",c.arms+" 个账户 · "+c.windows+" 个观察区间");
+    table("more",["亏损记录","区间数","复核动作"],c.factors.map(r=>({values:[r.reason,r.cases,r.action]})));
+    put("extra","盈利 "+c.gain+"，亏损 "+c.loss+"，持平 "+c.flat+"，资料缺失 "+c.missing+"。已归档至北京时间 "+clock(follow.through).slice(5)+"，不同资金规模的损益分开核对。");
+    const area=make(el("orders"),"div");
+    make(area,"h3","四年成本回放 · 研究对照");
+    const box=make(area,"div",undefined,"table");
+    const t=make(box,"table");t.id="studyResults";t.createTHead();t.createTBody();
+    const choices=follow.costed.map(r=>({values:[r.context?"按相对走势缩量":r.scale+" 倍数量",[gain(r.net,2),r.net],gain(r.rate,6),percent(r.draw),num(r.loss,3),[gain(r.worst,2),r.worst]]}));
+    table("studyResults",["数量规则","累计净额","每小时","最大回撤","最大日损","压力最低净额"],choices);
+    make(area,"p","80 USDT · 34,896 小时 · 每种规则 "+follow.costed[0].tests+" 组成本、名单及成交条件。按模拟盘两次往返校准成本，放大数量仅用于研究。");
+    make(area,"h3","币安模拟盘已完成的交易");
+  }
+  async function updateReview(){
+    const id=++reviewEpoch;
+    try{
+      const res=await fetch("/api/pilot/feedback",{cache:"no-store"});
+      const packet=await res.json();
+      if(id!==reviewEpoch||view!=="feedback")return;
+      if(!res.ok||packet.paper!==true)throw Error("尚无通过核对的结果");
+      follow=packet;
+      if(state)render();
+    }catch(error){
+      if(id!==reviewEpoch||view!=="feedback")return;
+      follow=null;
+      if(state)render();
+      put("notice","复盘数据暂不可用，请检查发布状态。");
+    }
+  }
   function render(){
     if(!state)return;
     document.querySelectorAll("[data-section]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.section===view)));
@@ -193,7 +241,16 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,quick,history:historical,sizes:leverage})[view]();
+    ({now:balances,ticket,quick,feedback,history:historical,sizes:leverage})[view]();
+    show("timeChoice",view!=="feedback");
+    show("export",view!=="feedback"||!!follow);
+    if(view==="feedback"){
+      put("last",follow?"复盘发布于 "+clock(Math.floor(follow.asof/1000))+" · 北京时间 · 交易所模拟":"等待复盘资料");
+      el("export").href="/api/pilot/feedback?download=true";
+      put("proof",follow?"复盘校验值 "+follow.verified:"");
+      return;
+    }
+    el("export").href="/api/pilot?download=1&through="+state.through;
     put("last","最近核验 "+clock(state.through)+" · 北京时间 · "+(state.through===state.stamps.at(-1)?"最新账本":"归档账本"));
     put("proof","账本校验值 "+state.proof);
   }
@@ -239,16 +296,18 @@
   document.querySelectorAll("[data-section]").forEach(b=>b.addEventListener("click",()=>{
     view=b.dataset.section;
     render();
+    if(view==="feedback")updateReview();
   }));
   el("time").addEventListener("change",e=>update(e.target.value,false));
   el("controls").addEventListener("change",render);
-  el("refresh").addEventListener("click",()=>update(null,false));
+  el("refresh").addEventListener("click",()=>{update(null,false);if(view==="feedback")updateReview();});
   el("form").addEventListener("submit",recalculate);
   el("form").addEventListener("input",()=>put("result",""));
   el("contract").addEventListener("change",()=>{el("price").value="";el("qty").value="";put("result","");});
   setInterval(()=>{
     if(document.visibilityState!=="visible")return;
-    if(state&&state.through===state.stamps.at(-1)&&["now","quick"].includes(view))update(null,true);
+    if(view==="feedback")updateReview();
+    else if(state&&state.through===state.stamps.at(-1)&&["now","quick"].includes(view))update(null,true);
     else afterTime();
   },15000);
   let quickFetch=0;
@@ -265,4 +324,5 @@
     update(null,true);
   },250);
   update(null,false);
+  if(view==="feedback")updateReview();
 })();

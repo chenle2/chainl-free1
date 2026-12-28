@@ -11,6 +11,7 @@
 header b{font-weight:500;font-size:13px}
 .tickets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr));column-gap:24px}
 .tickets section{padding:16px 0}
+.tickets>div{min-width:0}
 dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:8px 0}
 dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 h3{font-size:16px}
@@ -28,14 +29,15 @@ ol{padding-left:21px;margin:10px 0}ol li{margin-block:6px}
 </style>
 </head>
 <body>
-<header><div class="row"><strong>ChainL</strong><b>公开行情 · 模拟账户 · 真实下单关闭</b><nav><a href="/">监控面板</a><a href="/risk">仓位风险</a><a href="/validation">策略验证</a></nav></div></header>
+<header><div class="row"><strong>ChainL</strong><b>公开行情与交易所模拟 · 实盘关闭</b><nav><a href="/">监控面板</a><a href="/risk">仓位风险</a><a href="/validation">策略验证</a></nav></div></header>
 <main>
 <div id="headline" class="row">
 <div><h1>80 USDT 小额策略</h1><p>52 号六组轮换 · 币安 USDT 永续 · 每小时第 15 分钟复核</p></div>
-<div class="row"><label class="time">账本时间（北京时间）<select id="time"></select></label><button id="refresh" type="button">更新</button><a hidden id="export">导出结果</a></div>
+<div class="row"><label class="time" id="timeChoice">账本时间（北京时间）<select id="time"></select></label><button id="refresh" type="button">更新</button><a hidden id="export">导出结果</a></div>
 </div>
 <nav class="tabs" aria-label="小额策略">
 <button data-section="now" type="button" aria-pressed="true">模拟持仓</button>
+<button data-section="feedback" type="button" aria-pressed="false">策略复盘</button>
 <button data-section="quick" type="button" aria-pressed="false">时点核验</button>
 <button data-section="ticket" type="button" aria-pressed="false">执行条件</button>
 <button data-section="history" type="button" aria-pressed="false">历史收益</button>
