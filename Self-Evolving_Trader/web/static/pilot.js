@@ -135,6 +135,57 @@
     table("more",["逐仓倍数","最高占用","最高持仓市值","最低剩余比例","压力命中","最大回撤"],a.filter(r=>r.size===size).map(r=>({selected:r.leverage===margin,values:[r.leverage+" ×",num(r.maxExposure/r.leverage),num(r.maxExposure,2),percent(100*r.buffer),r.unsafe+" / "+r.tests,percent(r.maxDraw)]})));
   }
 
+  function quickStatus(){
+    if(!state||view!=="quick")return;
+    const feed=state.prompt;
+    const page=feed?.current;
+    if(!page){
+      put("notice",feed?.error||(feed?"等待下一次现场核验。完整模拟账本按原时间记录。":"历史账本仅展示当期已归档的模拟记录。"));
+      return;
+    }
+    const now=state.asof+Math.max(0,Date.now()-fetched);
+    const issues=page.result.current.blocked;
+    if(issues.length){put("notice","暂停新增。"+issues.join(" · "));return;}
+    if(page.unavailable.length){put("notice","盘口不完整，暂停新增。缺少 "+page.unavailable.join("、"));return;}
+    if(now>=feed.validUntil){
+      put("notice","本次报价已失效。以下为历史模拟意向，禁止按过期报价追单。");return;
+    }
+    put("notice","本次模拟核验仍在报价有效期内，剩余 "+num((feed.validUntil-now)/1000,1)+" 秒。实盘交易关闭。");
+  }
+  function quick(){
+    const feed=state.prompt;
+    const page=feed?.current;
+    heading("执行时点核验","北京时间 · 整点后 15 分钟","各次核验耗时","报价时效为 2.5 秒，意向窗口为 60 秒。仅对下一次可能调仓的合约重新核对盘口。");
+    quickStatus();
+    const records=feed?.records||[];
+    table("more",["时间","生成耗时","缺失盘口","风险状态"],records.slice().reverse().map(r=>({values:[clock(r.at),num(r.lag/1000,3)+" 秒",r.missing,r.blocked||r.missing?"暂停新增":"已核验"]})));
+    const columns=["账户条件","数量上限","合约","操作","数量","限价","保护触发价","预计损失"];
+    if(!page){
+      table("primary",columns,[]);
+      put("mainFoot","下次现场核验将单独记录分钟收盘、价格接收和意向生成时间。");
+      return;
+    }
+    const data=page.result;
+    const current=data.current;
+    fact("模拟时点",clock(page.action).slice(11,19),"按事先记录的策略计算");
+    fact("生成耗时",num((page.created-page.action*1000)/1000,3)+" 秒","其中收齐分钟数据 "+num((page.minutes-page.action*1000)/1000,3)+" 秒");
+    fact("生成时最旧报价",page.oldest+" 毫秒","已核对 "+Object.keys(page.events).length+" 个盘口");
+    fact("已有持仓预计损失",num(current.loss,4),"剩余开仓风险额度 "+num(current.budget,4)+" USDT");
+    const rows=current.held.map(p=>({values:["现有仓位","—",p.name,p.status,side(p.qty)+" "+px(Math.abs(Number(p.qty))),"—",px(p.stop),num(p.risk,4)]}));
+    for(const [name,profiles] of [["延续模拟账本",data.profiles],["80 USDT 空仓起步",data.fresh]]){
+      for(const group of profiles){
+        const note=group.scale===1?"原量":"最多 2 倍";
+        if(!group.orders.length)rows.push({values:[name,note,"—",group.blocked.length?"暂停新增":"不新增","—","—","—","—"]});
+        for(const o of group.orders){
+          rows.push({values:[name,note,o.symbol,side(o.side),px(o.qty),px(o.limit),px(o.stop),num(o.loss_at_stop,4)]});
+        }
+      }
+    }
+    table("primary",columns,rows);
+    const skips=data.fresh[1].skipped.map(([s,v])=>s+" "+v);
+    put("mainFoot","每行按对应条件独立核算，已有仓位不叠加。按剩余保护额度向下取整，交易所逐仓倍数仍为 1 倍。空仓起步仅测算一次，未记入模拟账本。"+(skips.length?" 扩大数量时跳过 "+skips.join("、"):""));
+  }
+
   function render(){
     if(!state)return;
     document.querySelectorAll("[data-section]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.section===view)));
@@ -142,19 +193,20 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,history:historical,sizes:leverage})[view]();
+    ({now:balances,ticket,quick,history:historical,sizes:leverage})[view]();
     put("last","最近核验 "+clock(state.through)+" · 北京时间 · "+(state.through===state.stamps.at(-1)?"最新账本":"归档账本"));
     put("proof","账本校验值 "+state.proof);
   }
   async function update(stamp,quiet){
     const epoch=++sequence;
+    const requested=Date.now();
     try{
       const res=await fetch("/api/pilot"+(stamp?"?through="+stamp:""),{cache:"no-store"});
       const payload=await res.json();
       if(epoch!==sequence)return;
       if(!res.ok)throw new Error(payload.detail||"读取失败");
       if(!state||state.through!==payload.through){el("form").reset();put("result","");}
-      state=payload;fetched=Date.now();
+      state=payload;fetched=requested;
       choice("time",state.stamps.slice().reverse().map(t=>[t,clock(t).slice(0,16)]),state.through);
       el("time").value=String(state.through);
       el("export").href="/api/pilot?download=1&through="+state.through;
@@ -196,8 +248,21 @@
   el("contract").addEventListener("change",()=>{el("price").value="";el("qty").value="";put("result","");});
   setInterval(()=>{
     if(document.visibilityState!=="visible")return;
-    if(state&&state.through===state.stamps.at(-1)&&view==="now")update(null,true);
+    if(state&&state.through===state.stamps.at(-1)&&["now","quick"].includes(view))update(null,true);
     else afterTime();
   },15000);
+  let quickFetch=0;
+  setInterval(()=>{
+    if(document.visibilityState!=="visible"||!state)return;
+    quickStatus();
+    if(view==="ticket")afterTime();
+    if(!["quick","now"].includes(view)||state.through!==state.stamps.at(-1))return;
+    const now=state.asof+Math.max(0,Date.now()-fetched);
+    const second=(now/1000)%3600;
+    if(now>state.end*1000||second<899||second>=960||Date.now()-quickFetch<1000)return;
+    if(state.prompt?.current?.action>=Math.floor(now/3600000)*3600+900)return;
+    quickFetch=Date.now();
+    update(null,true);
+  },250);
   update(null,false);
 })();

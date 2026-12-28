@@ -110,3 +110,121 @@ def test_demo_request_rejects_matching_routes():
         signed_request(demo, "POST", TEST, dict(args, timestamp=42), 1800000000000)
     outcome = signed_request(demo, "POST", TEST, args, 1800000000000)
     assert outcome.startswith("symbol=ABCUSDT&") and demo.key not in outcome and demo.secret not in outcome
+
+
+def timing_payload(at):
+    start_ms = at * 1000
+    contract = dict(
+        symbol="ABCUSDT",
+        side=-1,
+        reference="1",
+        entry="1",
+        qty="5",
+        tick="0.001",
+        step="1",
+        limit="0.998",
+        stop="1.06",
+        loss_at_stop="0.309",
+        notional="5",
+        minimum="5",
+        visible="30",
+        spread_bps="5",
+        exchange=start_ms + 1100,
+        snapshot=start_ms + 1140,
+    )
+    previous = dict(name="ABCUSDT", qty="-5", entry="1", stop="1.06", risk="0.306", status="维持原仓")
+    current = dict(held=[previous], budget=".494", blocked=[], loss=".306")
+    ongoing = [
+        dict(scale=v, remaining=".494", orders=[], nominal="5", blocked=[], skipped=[]) for v in (1, 2)
+    ]
+    new = [
+        dict(scale=v, remaining=".491", orders=[contract], nominal="5", blocked=[], skipped=[])
+        for v in (1, 2)
+    ]
+    result = dict(current=current, profiles=ongoing, fresh=new)
+    return dict(
+        paper=True,
+        action=at,
+        before=start_ms - 100000,
+        minutes=start_ms + 1000,
+        verified=start_ms + 1150,
+        created=start_ms + 1160,
+        until=at + 60,
+        previous="b" * 64,
+        unavailable=[],
+        events=dict(ABCUSDT=[start_ms + 1050, start_ms + 1100, start_ms + 1140]),
+        oldest=50,
+        result=result,
+    )
+
+
+def encode_file(file, body):
+    s = json.dumps(body)
+    file.parent.mkdir(exist_ok=True, parents=True)
+    file.write_text(
+        json.dumps(dict(data=s, checksum=hashlib.sha256(s.encode()).hexdigest())), encoding="utf8"
+    )
+
+
+def test_decision_during_and_after_quote_window(tmp_path):
+    from web.prompt_board import arrivals
+
+    base = tmp_path / "pressure-review" / "pilot-board"
+    prior = trial()
+    prior["proof"] = "b" * 64
+    orig = prior["through"]
+    at = orig + 900
+    encode_file(base / f"{orig}.json", prior)
+    body = timing_payload(at)
+    encode_file(base.parent / "prompt-board" / f"{at}.json", body)
+    assert arrivals(base, prior, at * 1000 - 1)["current"] is None
+    displayed = arrivals(base, prior, at * 1000 + 1200)
+    assert displayed["validUntil"] == at * 1000 + 3550
+    assert displayed["current"] == body
+    assert displayed["records"][0]["lag"] == 1160
+    after = arrivals(base, prior, at * 1000 + 5000)
+    assert after["validUntil"] < at * 1000 + 5000
+    assert arrivals(base, dict(prior, through=at), at * 1000 + 1500)["validUntil"] == 0
+
+
+def test_early_decision_uses_previous_paper_account(tmp_path):
+    import time
+
+    t = (int(time.time()) // 3600 - 2) * 3600
+    at = t + 900
+    base = tmp_path / "pressure-review" / "pilot-board"
+    prior = trial()
+    prior.update(proof="b" * 64, through=t, start=t, end=at)
+    for p in prior["profiles"]:
+        p["series"][-1][0] = t
+    prior["plans"][0].update(at=t, received=t * 1000 - 23000)
+    encode_file(base / f"{t}.json", prior)
+    file = base.parent / "prompt-board" / f"{at}.json"
+    body = timing_payload(at)
+    encode_file(file, body)
+    with TestClient(create_app(tmp_path)) as client:
+        assert "时点核验" in client.get("/pilot").text
+        raw = client.get("/api/pilot").json()
+        assert raw["prompt"]["current"] == body and raw["asof"] > raw["prompt"]["validUntil"]
+        assert "prompt" not in client.get("/api/pilot?download=1").json()
+        for path, value in [
+            (("previous",), "f" * 64),
+            (("created",), at * 1000 + 4000),
+            (("result", "current", "held", 0, "qty"), "-10"),
+            (("result", "fresh", 0, "orders", 0, "qty"), "100"),
+            (("result", "fresh", 1, "remaining"), "0.8"),
+            (("events", "ABCUSDT", 0), at * 1000 - 700),
+        ]:
+            modified = timing_payload(at)
+            loc = modified
+            for key in path[:-1]:
+                loc = loc[key]
+            loc[path[-1]] = value
+            encode_file(file, modified)
+            current = client.get("/api/pilot").json()
+            assert (
+                current["through"] == t
+                and current["prompt"]["error"]
+                and current["prompt"]["validUntil"] == 0
+            )
+        assert client.post("/api/pilot").status_code == 405

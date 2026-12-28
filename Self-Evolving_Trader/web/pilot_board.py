@@ -6,6 +6,7 @@ import time
 import math
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
+from .prompt_board import arrivals
 from .validation_board import HEADERS
 from sim.study_snapshot import require, number
 
@@ -156,8 +157,14 @@ def attach(app, root):
                 )
             now = time.time_ns() // 1000000
             observed = quote_valuation(root, payload, now) if t == stamps[-1] else None
+            prompt = None
+            if t == stamps[-1]:
+                try:
+                    prompt = arrivals(base, payload, now)
+                except (OSError, KeyError, TypeError, ValueError, IndexError, OverflowError, ZeroDivisionError):
+                    prompt = dict(records=[], current=None, validUntil=0, error="意向核验失败，暂停新增")
             return JSONResponse(
-                content=dict(**payload, stamps=stamps, asof=now, live=observed), headers=HEADERS
+                content=dict(**payload, stamps=stamps, asof=now, live=observed, prompt=prompt), headers=HEADERS
             )
         except (OSError, KeyError, IndexError, ValueError, TypeError, OverflowError) as error:
             raise HTTPException(status_code=503, detail="模拟资料未通过完整性核验") from error
