@@ -110,6 +110,23 @@ def build(api, contract, side, slot, intent):
     mark = api.venue.public("/fapi/v1/premiumIndex", dict(symbol=name))
     book = api.venue.public("/fapi/v1/ticker/bookTicker", dict(symbol=name))
     now = stamp() + api.venue.offset
+    bid = decimal(book["bidPrice"])
+    ask = decimal(book["askPrice"])
+    if ask > bid > 0 and book["symbol"] == mark["symbol"] == name:
+        api.history.write(
+            "委托前行情",
+            slot=slot,
+            name=name,
+            side=side,
+            status=dict(
+                bid=absolute(bid),
+                ask=absolute(ask),
+                spreadBps=absolute((ask - bid) * 20000 / (ask + bid)),
+                ageMs=now - int(book["time"]),
+                mark=absolute(decimal(mark["markPrice"])),
+                visible=book["askQty" if side == "BUY" else "bidQty"],
+            ),
+        )
     price, index, visible = verify_quote(book, mark, side, name, now)
     sign = signed_qty(side, D(1))
     ceiling = price * (1 + DRIFT)

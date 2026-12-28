@@ -37,6 +37,30 @@ class ProbeError(RuntimeError):
     pass
 
 
+class PublicReadError(ProbeError):
+    pass
+
+
+def read_preflight(client, path, params):
+    require(path in ("/fapi/v1/time", "/fapi/v1/exchangeInfo"), "只允许时钟和合约信息重试")
+    deadline = time.monotonic() + 4.5
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        before = stamp()
+        try:
+            response = client.get(path, params=params, timeout=min(remaining, 2.1))
+        except httpx.TransportError:
+            if not attempt:
+                time.sleep(0.12)
+            continue
+        after = stamp()
+        if time.monotonic() <= deadline and 0 <= after - before < 2500:
+            return response, before, after
+    raise PublicReadError(f"模拟盘只读预检未及时返回 {path}")
+
+
 @dataclass(frozen=True)
 class DemoAccess:
     key: str = field(repr=False)
@@ -166,6 +190,10 @@ class Demo:
                     response = self.client.post(path, content=data, headers=headers)
         except httpx.HTTPError:
             raise ProbeError("模拟盘通信中断，未重试写入") from None
+        return self.decode(response)
+
+    @staticmethod
+    def decode(response):
         try:
             answer = response.json()
         except ValueError:
@@ -177,12 +205,14 @@ class Demo:
         return answer
 
     def public(self, path, params):
+        if path == "/fapi/v1/exchangeInfo":
+            reply, _, _ = read_preflight(self.client, path, params)
+            return self.decode(reply)
         return self.query("GET", path, params, None)
 
     def sync(self):
-        started = stamp()
-        reply = self.public("/fapi/v1/time", {})
-        now = stamp()
+        response, started, now = read_preflight(self.client, "/fapi/v1/time", {})
+        reply = self.decode(response)
         delay = now - started
         require(0 <= delay < 2500, "模拟盘时间同步耗时过高")
         self.offset = int(reply["serverTime"]) - (started + now) // 2
