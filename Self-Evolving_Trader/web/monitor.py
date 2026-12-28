@@ -29,6 +29,7 @@ from .replay_export import attach as attach_replay_export
 from .research_view import attach as attach_research
 from .validation_board import attach as attach_validation
 from .risk_board import attach as attach_risk
+from .pilot_board import attach as attach_pilot
 
 
 def read(path):
@@ -452,6 +453,7 @@ def create_app(root):
     attach_loss_review(app, root)
     attach_validation(app, root)
     attach_risk(app, root)
+    attach_pilot(app, root)
     attach_recent(app, root)
     attach_replay_export(app, root)
 

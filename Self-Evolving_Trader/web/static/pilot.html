@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>80 USDT 小额策略 · ChainL</title>
+<link rel="stylesheet" href="/validation.css">
+<style>
+.notice{color:var(--ink);padding:12px 16px;background:var(--selected);border-radius:7px;margin:10px 0}
+.empty{padding:16px 0;color:var(--muted)}
+header b{font-weight:500;font-size:13px}
+.tickets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr));column-gap:24px}
+.tickets section{padding:16px 0}
+dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:8px 0}
+dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+h3{font-size:16px}
+form{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+input{color:var(--ink);background-color:var(--paper);padding:7px 8px;border:1px solid var(--line);border-radius:5px;max-width:100%;min-width:0;font:inherit}
+form label{display:grid;min-width:0;flex:1 1 155px;gap:3px}
+output{display:block;margin-top:10px}
+td:first-child,th:first-child{position:sticky;left:0;background:var(--paper)}
+th:first-child{background:var(--bg)}tr.selected td{background:var(--selected)}
+ol{padding-left:21px;margin:10px 0}ol li{margin-block:6px}
+#proof{overflow-wrap:anywhere}
+#riskLine{margin-block:12px}
+#last{font-size:13px}
+@media(max-width:620px){input{font-size:16px;min-height:44px}header b{display:none}.tabs{display:grid;grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header><div class="row"><strong>ChainL</strong><b>公开行情 · 模拟账户 · 真实下单关闭</b><nav><a href="/">监控面板</a><a href="/risk">仓位风险</a><a href="/validation">策略验证</a></nav></div></header>
+<main>
+<div id="headline" class="row">
+<div><h1>80 USDT 小额策略</h1><p>52 号六组轮换 · 币安 USDT 永续 · 每小时第 15 分钟复核</p></div>
+<div class="row"><label class="time">账本时间（北京时间）<select id="time"></select></label><button id="refresh" type="button">更新</button><a hidden id="export">导出结果</a></div>
+</div>
+<nav class="tabs" aria-label="小额策略">
+<button data-section="now" type="button" aria-pressed="true">模拟持仓</button>
+<button data-section="ticket" type="button" aria-pressed="false">执行条件</button>
+<button data-section="history" type="button" aria-pressed="false">历史收益</button>
+<button data-section="sizes" type="button" aria-pressed="false">杠杆与压力</button>
+</nav>
+<p id="last" role="status" aria-live="polite">正在核对价格和账本…</p>
+<p id="failure" role="alert" hidden></p>
+<div id="display" hidden>
+<section class="panel" id="summary">
+<div class="row"><h2 id="name"></h2><p id="subtitle"></p></div>
+<div class="facts" id="figures"></div>
+<div class="notice" id="notice"></div>
+<div id="controls" class="choices" hidden>
+<label>名义仓位相对基础版<select id="size"></select></label>
+<label>交易所逐仓倍数<select id="margin"></select></label>
+</div>
+<div id="orders" class="tickets"></div>
+<div class="table"><table id="primary"><thead></thead><tbody></tbody></table></div>
+<p id="mainFoot"></p>
+</section>
+<section class="panel" id="second">
+<h2 id="subheading"></h2>
+<div class="table"><table id="more"><thead></thead><tbody></tbody></table></div>
+<p id="extra"></p>
+</section>
+<section class="panel" id="manual" hidden>
+<h2>按实际成交价核对保护价</h2>
+<p id="riskLine">仅在当前设备计算，价格和数量不上传。只用于已核对的同方向仓位。</p>
+<form id="form">
+<label>参考合约<select id="contract"></select></label>
+<label>成交均价<input type="text" inputmode="decimal" id="price" required autocomplete="off"></label>
+<label>实际成交数量<input type="text" inputmode="decimal" id="qty" required autocomplete="off"></label>
+<button type="submit">复核</button>
+</form>
+<output id="result" aria-live="polite"></output>
+</section>
+<details class="panel"><summary>执行顺序与停止条件</summary>
+<ol>
+<li>核对币安 USDT 永续、单向持仓、1 倍逐仓及可用余额。先核查持仓、挂单、条件单和当日损益。回执不明、报价过期或持仓不一致时暂停新开。</li>
+<li>按 24 USDT 乘数的 98% 分配六组目标，单合约目标不超过 5.88 USDT。按数量步长向下取整，只保留达到下单门槛的前两个合约。单笔成交上限 6 USDT，总开仓限额 12 USDT。</li>
+<li>仅在当次执行时点复核限价和可见深度。价差上限 20 基点，限价离参考价格不超过 25 基点。未立即成交的部分撤销，禁止追单。先退出失效目标，同一合约不加仓。</li>
+<li>成交后按实际数量核对回执和保护单。按成交均价不利方向 6% 计算标记价格止损，平仓不得反向开仓。保护失败需立即处理剩余敞口。订单状态不明先查单，禁止重复提交。</li>
+<li>当日可平仓净值较北京时间零点下降 0.80 USDT，停止新开并处理剩余仓位。价格跳空、断线和费用可能使损失高于触发值。</li>
+</ol><p>本页面没有交易权限。账户模式、实际成交、手续费和保证金分档需由交易端核实。</p><p id="proof"></p>
+</details>
+</div>
+</main>
+<script src="/pilot.js"></script>
+</body>
+</html>

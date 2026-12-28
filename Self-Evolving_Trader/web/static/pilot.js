@@ -1,0 +1,203 @@
+(() => {
+  "use strict";
+  const el=id=>document.getElementById(id);
+  const put=(id,txt)=>{el(id).textContent=txt;};
+  const show=(id,enabled)=>{el(id).hidden=!enabled;};
+  const num=(n,d=2)=>Number(n).toLocaleString("zh-CN",{minimumFractionDigits:d,maximumFractionDigits:d});
+  const gain=(n,d=4)=>(n>1e-9?"+":"")+num(Math.abs(n)<1e-9?0:n,d);
+  const percent=n=>num(n)+"%";
+  const px=n=>Number(n).toLocaleString("zh-CN",{maximumFractionDigits:10,useGrouping:false});
+  const tone=n=>n>1e-9?"positive":n< -1e-9?"negative":"";
+  const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
+  const side=q=>Number(q)>0?"多头":"空头";
+  let view="now",state=null,sequence=0,orders=[],fetched=0;
+  function make(parent,tag,text,cls){
+    const item=document.createElement(tag);
+    if(text!==undefined)item.textContent=text;
+    if(cls)item.className=cls;
+    parent.appendChild(item);
+    return item;
+  }
+  function choice(id,rows,preferred){
+    const box=el(id);
+    const current=box.value;
+    box.replaceChildren(...rows.map(([v,label])=>new Option(label,v)));
+    box.value=rows.some(([v])=>String(v)===current)?current:String(preferred);
+  }
+  function fact(key,value,detail,cls){
+    const box=make(el("figures"),"div");
+    make(box,"span",key,"note");make(box,"strong",value,cls);make(box,"small",detail);
+  }
+  function table(id,header,rows){
+    const root=el(id),top=root.tHead,body=root.tBodies[0];
+    top.replaceChildren();body.replaceChildren();
+    const tr=make(top,"tr");
+    for(const h of header)make(tr,"th",h).scope="col";
+    for(const rec of rows){
+      const line=make(body,"tr");
+      if(rec.selected)line.className="selected";
+      for(const v of rec.values){
+        if(Array.isArray(v))make(line,"td",v[0],tone(v[1]));
+        else make(line,"td",v);
+      }
+    }
+    if(!rows.length)make(make(body,"tr"),"td","暂无记录","empty").colSpan=header.length;
+  }
+  function heading(title,caption,subheading,extra){
+    put("name",title);put("subtitle",caption);put("subheading",subheading);put("extra",extra);
+    el("figures").replaceChildren();el("orders").replaceChildren();
+    show("controls",view==="sizes");show("manual",view==="ticket"&&orders.length>0);
+  }
+  function balances(){
+    const book=state.profiles[0];
+    const actual=state.live;
+    const gainNow=actual&&actual.usable?actual.nav-80:null;
+    heading("模拟账户 · 1 倍逐仓","起始资金 80 USDT","按时间核对成交","金额已扣除模拟手续费。退出费用按当前可见报价另计。");
+    fact("账本可平仓净值",num(book.nav,4),clock(state.through).slice(5)+" 北京时间");
+    fact("累计净收益",gain(book.net),"含退出准备 "+num(book.reserve,4),tone(book.net));
+    fact("当前一档报价估算",gainNow==null?"暂不可估":gain(gainNow),
+      gainNow==null?"存档、报价过期或数量不足":"含费用，独立于整点账本",gainNow==null?"":tone(gainNow));
+    const note=book.issues.length?"存在未完成估值，暂停新增仓位。":book.frozen?"已触发当日暂停。":"仅为公开盘口模拟，实际交易须在交易端核对。";
+    put("notice",note+" 本轮从 "+clock(state.start).slice(5,16)+" 到 "+clock(state.end).slice(5,16)+"。");
+    table("primary",["合约","方向","持仓数量","模拟均价","当前买一 / 卖一","止损触发价","名义金额","未扣费浮动"],
+      book.positions.map(p=>{
+        const q=actual?.items.find(v=>v.name===p.name);
+        const pnl=q?p.qty*(q.mark-p.entry):null;
+        return {values:[p.name,side(p.qty),px(Math.abs(p.qty)),px(p.entry),q?px(q.bid)+" / "+px(q.ask):"—",px(p.stop),num(Math.abs(p.qty*p.entry),4),q?[gain(pnl),pnl]:"—"]};
+      }));
+    put("mainFoot","开仓名义金额按成交价计算。已实现毛收益 "+gain(book.realized)+"，手续费 "+num(book.commission,4)+"，资金费影响 "+gain(book.funding)+" USDT。");
+    table("more",["时间","合约","操作","方向","数量","均价","手续费","已实现毛收益"],
+      book.orders.slice().reverse().map(r=>({values:[clock(r.at).slice(5),r.symbol,r.action,r.qty>0?"买入":"卖出",px(Math.abs(r.qty)),px(r.price),num(r.fee,5),[gain(r.realized),r.realized]]})));
+  }
+  function afterTime(){
+    if(!state||view!=="ticket")return;
+    const at=state.plans.at(-1).at;
+    const now=state.asof+Math.max(0,Date.now()-fetched);
+    const elapsed=now/1000-at;
+    let status=elapsed>60?"这次入场时点已过，不追单。":"这是已记录的模拟意向，成交前核对实时行情。";
+    if(state.through>=state.end)status="本轮核验已结束。以下为历史模拟意向。";
+    put("notice",status+" 任何未核对回执的订单都先查单，暂停重复提交。");
+  }
+
+  function ticket(){
+    const latest=state.plans.at(-1);
+    const records=latest.orders;
+    heading("执行条件与委托意向","决策使用的行情截至 "+clock(latest.until).slice(5,16),"跳过的合约","最低下单额与数量步长按该时点公开交易规则核对。");
+    const gross=records.reduce((v,r)=>v+Number(r.notional),0);
+    const risk=records.reduce((v,r)=>v+Number(r.loss_at_stop),0);
+    fact("意向总额",num(gross,4),"上限 12 USDT · 每笔不超过 6");
+    fact("按保护价估算损失",num(risk,4),"含估计手续费，跳空可能增加损失");
+    fact("日内停机触发","0.80 USDT","按北京时间自然日核对");
+    afterTime();
+    for(const r of records){
+      const area=make(el("orders"),"section");
+      make(area,"h3",r.symbol+" · "+side(r.side));
+      const dl=make(area,"dl");
+      for(const [label,value]of [
+        ["订单方向",r.side>0?"限价买入 · IOC":"限价卖出 · IOC"],["数量",px(r.qty)],["委托限价",px(r.limit)],
+        ["已结束分钟收盘价",px(r.reference)],["模拟成交价",px(r.entry)],["模拟保护触发价",px(r.stop)],["价格步长 / 数量步长",px(r.tick)+" / "+px(r.step)],["名义金额",num(r.notional,5)+" USDT"]]){
+        make(dl,"dt",label);make(dl,"dd",value);
+      }
+    }
+    table("primary",["模拟时刻","可用意向","方向及数量","事前确认提前量"],state.plans.slice().reverse().map(r=>({values:[clock(r.at).slice(5),r.orders.length,r.orders.map(v=>v.symbol+" "+(v.side>0?"买":"卖")+px(v.qty)).join(" · ")||"保持现金",num(r.at-r.received/1000,1)+" 秒"]})));
+    put("mainFoot","每期先核对原有持仓。与上次同向的意向用于维持原仓，禁止重复加仓。实际数量和触发价须按交易所成交回报复核。");
+    table("more",["合约","未通过的条件"],latest.excluded.map(r=>({values:r})));
+    if(orders.length)choice("contract",orders.map(r=>[r.symbol,r.symbol+" · "+side(r.side)]),orders[0].symbol);
+  }
+
+  function historical(){
+    const h=state.history,yr=h.years.filter(o=>o.year>2022);
+    const cash=yr.reduce((n,row)=>n+row.gain,0);
+    const primary=h.sizes.find(row=>row.leverage===1&&row.size===1);
+    heading("四年历史回放","2023 年 1 月至 2026 年 12 月 24 日","每月净收益","2026 年 12 月只统计至 24 日。单位 USDT。");
+    fact("四年净收益",gain(cash,2),"以 80 USDT 开始，固定目标金额",tone(cash));
+    fact("每小时净收益",gain(cash/34896,6),"包括空仓与等待的 34,896 小时");
+    fact("最大回撤",percent(primary.draw),"分钟标记价格 · "+yr.reduce((v,q)=>v+q.missing,0)+" 个缺价分钟");
+    put("notice","反复选参会高估历史表现。多个方案共同校正后，这个版本的收益下限仍包含亏损。2022 年为单独的压力测试。");
+    table("primary",["年份","期初","期末","净收益","开仓数","手续费","资金费影响","缺价分钟"],
+      h.years.map(y=>({values:[String(y.year)+(y.year===2022?" 压力":""),num(y.start),num(y.end),[gain(y.gain),y.gain],num(y.trades,0),num(y.fee,3),[gain(y.carry),y.carry],y.missing]})));
+    put("mainFoot","最近的不同长度历史复算（起点相同） · "+h.recent.map(r=>r.hours+" 小时 "+gain(r.net)+" USDT，开仓 "+r.entered+" 次").join(" · "));
+    table("more",["年度",...Array.from({length:12},(_,i)=>String(i+1)+" 月")],yr.map(y=>({values:[String(y.year),...h.months.filter(v=>v.year===y.year).sort((a,b)=>a.month-b.month).map(m=>[gain(m.net,2),m.net])]})));
+  }
+  function leverage(){
+    const a=state.history.sizes;
+    const size=+el("size").value,margin=+el("margin").value;
+    const chosen=a.find(q=>q.size===size&&q.leverage===margin);
+    heading("名义仓位与逐仓保证金","这是压力回放，不修改账户","同一数量目标下调整保证金","资金占用按标记名义金额除以所选倍数估算。真实强平线需按账户保证金、分档和标记价格核实。");
+    fact("名义开仓上限",num(chosen.nominal)+" USDT","相对基础版 "+size+" 倍");
+    fact("四年净收益",chosen.buffer<=.05?"触发压力线":gain(chosen.net,2),chosen.buffer<=.05?"不采用后续收益":"每小时 "+gain(chosen.rate,6),chosen.buffer<=.05?"negative":tone(chosen.net));
+    fact("最大回撤",percent(chosen.draw),"最高持仓市值 "+num(chosen.maxExposure));
+    put("notice","维持保证金与费用缓冲合计按 5% 假设。所选条件中有 "+chosen.unsafe+" / "+chosen.tests+" 个压力版本触及风险线。日内 0.80 USDT 为触发值，该档历史最大日损为 "+num(chosen.maxLoss)+" USDT。");
+    const fields=["名义倍数","开仓上限","四年净额","每小时","最大回撤","最大日损","压力命中","最差版本净额"];
+    const bySize=a.filter(r=>r.leverage===margin);
+    table("primary",fields,bySize.map(r=>({selected:r.size===size,values:[r.size+" ×",num(r.nominal),r.buffer<=.05?"不采用":[gain(r.net,2),r.net],r.buffer<=.05?"—":gain(r.rate,6),percent(r.draw),num(r.maxLoss),r.unsafe+" / "+r.tests,r.unsafe?"含触发案例":[gain(r.minNet,2),r.minNet]]})));
+    put("mainFoot","上表的逐仓倍数为 "+margin+" 倍。其余参数相同、保证金足够时，单独提高逐仓倍数不会改变相同头寸的盈亏。");
+    table("more",["逐仓倍数","最高占用","最高持仓市值","最低剩余比例","压力命中","最大回撤"],a.filter(r=>r.size===size).map(r=>({selected:r.leverage===margin,values:[r.leverage+" ×",num(r.maxExposure/r.leverage),num(r.maxExposure,2),percent(100*r.buffer),r.unsafe+" / "+r.tests,percent(r.maxDraw)]})));
+  }
+
+  function render(){
+    if(!state)return;
+    document.querySelectorAll("[data-section]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.section===view)));
+    orders=state.plans.at(-1).orders;
+    const history=state.history;
+    choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
+    choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
+    ({now:balances,ticket,history:historical,sizes:leverage})[view]();
+    put("last","最近核验 "+clock(state.through)+" · 北京时间 · "+(state.through===state.stamps.at(-1)?"最新账本":"归档账本"));
+    put("proof","账本校验值 "+state.proof);
+  }
+  async function update(stamp,quiet){
+    const epoch=++sequence;
+    try{
+      const res=await fetch("/api/pilot"+(stamp?"?through="+stamp:""),{cache:"no-store"});
+      const payload=await res.json();
+      if(epoch!==sequence)return;
+      if(!res.ok)throw new Error(payload.detail||"读取失败");
+      if(!state||state.through!==payload.through){el("form").reset();put("result","");}
+      state=payload;fetched=Date.now();
+      choice("time",state.stamps.slice().reverse().map(t=>[t,clock(t).slice(0,16)]),state.through);
+      el("time").value=String(state.through);
+      el("export").href="/api/pilot?download=1&through="+state.through;
+      show("failure",false);show("export",true);show("display",true);
+      render();
+    }catch(error){
+      if(epoch!==sequence)return;
+      state=null;
+      put("failure","数据不可用，请暂停新增仓位。"+error.message);
+      put("last",quiet?"行情更新失败":"尚无可用账本");
+      show("failure",true);show("export",false);show("display",false);
+    }
+  }
+  function recalculate(event){
+    event.preventDefault();
+    const order=orders.find(r=>r.symbol===el("contract").value);
+    if(!order)return;
+    const value=Number(el("price").value),qty=Number(el("qty").value);
+    const step=Number(order.step),tick=Number(order.tick);
+    if(!Number.isFinite(value)||!Number.isFinite(qty)||value<=0||qty<=0||Math.abs(qty/step-Math.round(qty/step))>1e-7){
+      put("result","请核对成交均价、正数数量及数量步长 "+px(step)+"。");return;
+    }
+    const raw=value*(1-order.side*.06)/tick;
+    const stop=(order.side>0?Math.ceil(raw-1e-10):Math.floor(raw+1e-10))*tick;
+    if(!(stop>0&&Number.isFinite(stop))){put("result","成交价超出支持范围。");return;}
+    const estimate=qty*(Math.abs(stop-value)+value*.00075+stop*.00095);
+    const exceed=qty*value>6.0000001||qty>Number(order.qty)+1e-9;
+    put("result",(exceed?"实际仓位超过本轮意向，请先核对超额敞口。":"")+order.symbol+" · "+side(order.side)+" · 保护触发价 "+px(stop)+" · 触发价附近估计损失 "+num(estimate,5)+" USDT。尚未提交保护单。");
+  }
+  document.querySelectorAll("[data-section]").forEach(b=>b.addEventListener("click",()=>{
+    view=b.dataset.section;
+    render();
+  }));
+  el("time").addEventListener("change",e=>update(e.target.value,false));
+  el("controls").addEventListener("change",render);
+  el("refresh").addEventListener("click",()=>update(null,false));
+  el("form").addEventListener("submit",recalculate);
+  el("form").addEventListener("input",()=>put("result",""));
+  el("contract").addEventListener("change",()=>{el("price").value="";el("qty").value="";put("result","");});
+  setInterval(()=>{
+    if(document.visibilityState!=="visible")return;
+    if(state&&state.through===state.stamps.at(-1)&&view==="now")update(null,true);
+    else afterTime();
+  },15000);
+  update(null,false);
+})();
