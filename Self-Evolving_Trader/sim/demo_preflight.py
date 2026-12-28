@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+from base64 import b64encode
 from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_FLOOR, InvalidOperation
 import hashlib
@@ -7,8 +8,10 @@ import hmac
 import json
 import os
 import re
+import stat
+import subprocess
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from pathlib import Path
 
 import httpx
@@ -45,10 +48,52 @@ class DemoAccess:
         ):
             raise ProbeError("需要独立的币安模拟盘 HMAC 配置")
 
+    def sign(self, payload):
+        return hmac.new(self.secret.encode(), payload, hashlib.sha256).hexdigest()
+
 
 def require(ok, message):
     if not ok:
         raise ProbeError(message)
+
+
+def protected(path):
+    info = path.lstat()
+    require(
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.geteuid()
+        and info.st_nlink == 1
+        and info.st_mode & 0o077 == 0,
+        "模拟盘凭据需要独立的私有文件",
+    )
+
+
+@dataclass(frozen=True)
+class DemoRsa:
+    key: str = field(repr=False)
+    private_key: Path = field(repr=False)
+
+    def __post_init__(self):
+        require(
+            isinstance(self.key, str) and re.fullmatch(r"[a-zA-Z0-9_-]{24,160}", self.key),
+            "模拟盘 API 标识无效",
+        )
+        protected(self.private_key)
+
+    def sign(self, payload):
+        protected(self.private_key)
+        try:
+            result = subprocess.run(
+                ["/usr/bin/openssl", "dgst", "-sha256", "-sign", str(self.private_key), "-passin", "pass:"],
+                input=payload,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise ProbeError("模拟盘签名工具不可用") from None
+        require(result.returncode == 0 and len(result.stdout) in (256, 512), "模拟盘 RSA 签名失败")
+        return b64encode(result.stdout).decode("ascii")
 
 
 def stamp():
@@ -78,8 +123,7 @@ def signed_request(access, method, path, values, ms):
     )
     require(not set(values).intersection(("timestamp", "recvWindow", "signature", "apiKey")), "请求参数重复")
     body = urlencode([*values.items(), ("recvWindow", 5000), ("timestamp", int(ms))])
-    token = hmac.new(access.secret.encode(), body.encode(), hashlib.sha256).hexdigest()
-    return body + "&signature=" + token
+    return body + "&signature=" + quote(access.sign(body.encode()), safe="")
 
 
 class Demo:
@@ -226,6 +270,10 @@ def settings(path, fields):
         if path.suffix == ".json":
             source = json.loads(text)
             require(isinstance(source, dict), "模拟盘配置格式无效")
+            if source.get("algorithm") == "RSA":
+                protected(path)
+                require(source.get("origin") == DEMO and fields[1] not in source, "模拟盘专用配置不匹配")
+                return DemoRsa(source.get(fields[0]), path.with_suffix(".pem"))
         else:
             source = {}
             for line in text.splitlines():
