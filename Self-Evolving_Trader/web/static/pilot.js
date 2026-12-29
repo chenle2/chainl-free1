@@ -10,7 +10,11 @@
   const tone=n=>n>1e-9?"positive":n< -1e-9?"negative":"";
   const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
   const side=q=>Number(q)>0?"多头":"空头";
-  let view=new URLSearchParams(location.search).get("review")==="1"?"feedback":"now",state=null,sequence=0,orders=[],fetched=0;
+  const query=new URLSearchParams(location.search);
+  const reviewViews=["feedback","target","entries"];
+  const startTab=reviewViews.includes(query.get("section"))?query.get("section"):"feedback";
+  let view=query.get("review")==="1"?startTab:"now",state=null,sequence=0,orders=[],fetched=0;
+  const inReview=()=>reviewViews.includes(view);
   function make(parent,tag,text,cls){
     const item=document.createElement(tag);
     if(text!==undefined)item.textContent=text;
@@ -44,6 +48,7 @@
     if(!rows.length)make(make(body,"tr"),"td","暂无记录","empty").colSpan=header.length;
   }
   function heading(title,caption,subheading,extra){
+    el("second").querySelectorAll("[data-case-detail]").forEach(e=>e.remove());
     put("name",title);put("subtitle",caption);put("subheading",subheading);put("extra",extra);
     el("figures").replaceChildren();el("orders").replaceChildren();
     show("controls",view==="sizes");show("manual",view==="ticket"&&orders.length>0);
@@ -276,6 +281,83 @@
     control.addEventListener("change",()=>{iterationView=control.value;draw();});
     draw();
   }
+  const selectedTarget={env:0,mode:3,margin:.05,stop:.06};
+  function holdingChoice(area,key,title,options){
+    const label=make(area,"label",title);
+    const select=make(label,"select");
+    select.id="target-"+key;
+    options.forEach(([n,value])=>select.append(new Option(value,n)));
+    select.value=String(selectedTarget[key]);
+    select.addEventListener("change",()=>{
+      selectedTarget[key]=Number(select.value);
+      target();
+      el(select.id).focus({preventScroll:true});
+    });
+  }
+  function blankReport(){
+    table("primary",["记录","金额"],[]);
+    table("more",["日期","结果"],[]);
+    put("mainFoot","");
+    put("notice",follow?"本批复盘暂无此项记录。":"正在核对研究数据…");
+  }
+  const signed=(n,d=2)=>n===null?"—":[gain(n,d),n];
+  function target(){
+    heading("每日已结算净收益","初始 80 USDT · 每天至少 10 USDT · 连续 30 天 · 无强平","按日查看结算","");
+    const data=follow?.iteration?.target;
+    if(!data){blankReport();return;}
+    const profile=data.profiles.find(p=>Object.entries(selectedTarget).every(([k,v])=>p[k]===v));
+    const focus=data.examples.find(e=>e.env===selectedTarget.env);
+    fact("达标的 30 天窗口",num(data.passed,0)+" / "+num(data.windows,0),"全样本 · 重叠时段有相关性");
+    fact("最长连续达标",data.longest+" 天","全样本 · 已结清的窗口");
+    fact("模拟强平",num(data.liquidations,0)+" 次","全样本 · 每个窗口至多一次",data.liquidations?"negative":"");
+    fact("比较起点",num(data.starts,0)+" 个","原始信号 · 主名单 · 逐日启动");
+    put("notice","每个起点从 80 USDT 空仓重启。按北京时间结算，含空仓、手续费、资金费和滑点。维持保证金率采用压力假设。");
+    const panel=make(el("orders"),"div");
+    const choices=make(panel,"div",undefined,"choices");
+    holdingChoice(choices,"env","执行条件",[[0,"常规"],[1,"较高成本与延迟"]]);
+    holdingChoice(choices,"mode","资金使用",data.rules.map((label,i)=>[i,label]));
+    holdingChoice(choices,"margin","维持保证金率",[[.05,"5%"],[.1,"10%"]]);
+    holdingChoice(choices,"stop","价格止损",[[.03,"3%"],[.06,"6%"]]);
+    make(panel,"p",selectedTarget.mode===0?"名义敞口上限为可用本金的 50%，比较相同仓位下的保证金变化。":"按可用本金的 60% 分配逐仓保证金。杠杆越高，名义敞口上限越高。");
+    table("primary",["逐仓","共同起点净额中位数","最多达标","最长连续","最差日","最大回撤","强平","缺价","未平仓","有成交且结清"],profile.rows.map(r=>({
+      values:[r.leverage+" 倍",signed(r.median),r.days+" 天",r.longest+" 天",signed(r.worst),r.draw===null?"—":percent(r.draw),r.liquidations,r.missing,r.open,r.active]
+    })));
+    put("mainFoot","净额中位数对比各倍数都结清的 "+num(profile.rows[0].common,0)+" 个起点，包含零成交。其余收益与回撤统计采用各自结清的窗口。金额单位为 USDT。");
+    const start=clock(focus.start).slice(0,10);
+    const end=clock(focus.days.at(-1).start).slice(0,10);
+    const fixed=make(panel,"details");
+    make(fixed,"summary","查看执行假设");
+    make(fixed,"p","常规按每小时第 15 分钟入场，单侧手续费 5 个基点，保护延迟 1 分钟。压力情形改为第 18 分钟入场，手续费 7.5 个基点，增加 8 个基点滑点，保护延迟 3 分钟。达到当日退出条件后，按后续可成交价格和数量核算到账金额。");
+    put("subheading","历史样例 · "+start+" 至 "+end+" · "+(focus.env?"较高成本与延迟":"常规执行"));
+    const second=el("second");
+    const desc=make(second,"p","此例固定为 3 倍逐仓、利润一半复投、5% 维持保证金率、6% 价格止损。30 天净收益 "+gain(focus.net,2)+" USDT，达标 "+focus.achieved+" 天，最长连续 "+focus.longest+" 天，最大回撤 "+percent(focus.draw)+"。","notice");
+    desc.dataset.caseDetail="1";
+    second.querySelector(".table").before(desc);
+    const deletion=make(second,"p","剔除 "+focus.excluded+" 后从 80 USDT 重新回放，净收益 "+gain(focus.remaining,2)+" USDT，达标 "+focus.otherDays+" 天，最长连续 "+focus.otherStreak+" 天。","note");
+    deletion.dataset.caseDetail="1";
+    desc.after(deletion);
+    table("more",["日期","到账净额","期末余额","成交毛收益","手续费","资金费用","开仓次数","最大敞口","日内结果"],focus.days.map(d=>({
+      selected:d.reached,values:[clock(d.start).slice(5,10),signed(d.net),num(d.balance),gain(d.gross,2),num(d.fee,3),num(d.funding,3),d.entries,num(d.exposure),d.scene]
+    })));
+    put("extra","标记行达到当日目标。资金费用为负表示收到资金费。样例取自历史筛选，剔除结果仅用于分析来源。");
+  }
+  function entries(){
+    heading("入场经验复盘","六种选择 · 同一入场时点、市场与风险预算","事前记录与到期复核","");
+    const item=follow?.iteration?.entries;
+    if(!item){blankReport();return;}
+    fact("入场意向",String(item.plans),"共 "+(6*item.plans)+" 条历史推演");
+    fact("完整对照",String(item.complete),String(item.plans-item.complete)+" 次资料缺失，单列处理");
+    fact("原价未成交",String(item.missed),"仅统计资料齐全的机会");
+    fact("经验卡",String(item.cards),item.eligible+" 次形成可用建议");
+    put("notice","下表只比较原价未成交的 "+item.missed+" 次机会。改价和等待共用相同行情，模拟差额分开核算，计入账户 "+num(item.credit,2)+" USDT。");
+    table("primary",["入场动作","补成交","盈利","亏损","净额（USDT）"],item.alternatives.map(r=>({values:[r.action,r.filled,r.profitable,r.negative,signed(r.net,5)]})));
+    put("mainFoot","两种改价均须比原价改善至少 0.5 倍单笔风险金额，且其他方案无明显反例，才建立候选经验。相同市场状态下用后续不重叠的机会核验。");
+    const sample=item.forward;
+    const title=["合约","事前判断","建议","改变决策","状态",...item.alternatives.map(v=>v.action)];
+    const rows=sample?.rows.map(r=>({values:[r.symbol,r.reason,r.advice||"无",r.applied?"是":"否",r.result,...(r.values||Array(6).fill(null)).map(n=>signed(n,5))]}))||[];
+    table("more",title,rows);
+    put("extra",sample?"建议记录于北京时间 "+clock(Math.floor(sample.issued/1000))+"，一小时评价时点 "+clock(sample.due)+"。各路径为单笔模拟净额，策略账户按原始交易单独核算。":"暂无已登记的事前判断。");
+  }
   function feedback(){
     heading("币安模拟盘 · 完整净收益","逐仓 1 倍 · 虚拟资金 80 USDT","亏损记录的处理","以独立账户时间段分类。跨策略同一行情有关联，缺失数据单列。");
     table("primary",["记录","金额"],[]);table("more",["证据","记录"],[]);
@@ -313,13 +395,13 @@
     try{
       const res=await fetch("/api/pilot/feedback",{cache:"no-store"});
       const packet=await res.json();
-      if(id!==reviewEpoch||view!=="feedback")return;
+      if(id!==reviewEpoch||!inReview())return;
       if(!res.ok||packet.paper!==true)throw Error("尚无通过核对的结果");
       if(follow?.asof===packet.asof&&follow?.verified===packet.verified)return;
       follow=packet;
       if(state)render();
     }catch(error){
-      if(id!==reviewEpoch||view!=="feedback")return;
+      if(id!==reviewEpoch||!inReview())return;
       follow=null;
       if(state)render();
       put("notice","复盘数据暂不可用，请检查发布状态。");
@@ -332,11 +414,11 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,quick,feedback,history:historical,sizes:leverage})[view]();
-    show("timeChoice",view!=="feedback");
-    show("export",view!=="feedback"||!!follow);
-    if(view==="feedback"){
-      put("last",follow?"复盘发布于 "+clock(Math.floor(follow.asof/1000))+" · 北京时间 · 交易所模拟":"等待复盘资料");
+    ({now:balances,ticket,quick,feedback,target,entries,history:historical,sizes:leverage})[view]();
+    show("timeChoice",!inReview());
+    show("export",!inReview()||!!follow);
+    if(inReview()){
+      put("last",follow?"复盘发布于 "+clock(Math.floor(follow.asof/1000))+" · 北京时间 · 研究与模拟":"等待复盘资料");
       el("export").href="/api/pilot/feedback?download=true";
       put("proof",follow?"复盘校验值 "+follow.verified:"");
       return;
@@ -384,20 +466,39 @@
     const exceed=qty*value>6.0000001||qty>Number(order.qty)+1e-9;
     put("result",(exceed?"实际仓位超过本轮意向，请先核对超额敞口。":"")+order.symbol+" · "+side(order.side)+" · 保护触发价 "+px(stop)+" · 触发价附近估计损失 "+num(estimate,5)+" USDT。尚未提交保护单。");
   }
+  const reviewButton=document.querySelector('[data-section="feedback"]');
+  for(const [key,label] of [["entries","入场复盘"],["target","每日目标"]]){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=label;
+    button.dataset.section=key;
+    button.setAttribute("aria-pressed","false");
+    reviewButton.after(button);
+  }
   document.querySelectorAll("[data-section]").forEach(b=>b.addEventListener("click",()=>{
     view=b.dataset.section;
+    const url=new URL(location.href);
+    if(inReview()){
+      url.searchParams.set("review","1");
+      if(view==="feedback")url.searchParams.delete("section");
+      else url.searchParams.set("section",view);
+    }else{
+      url.searchParams.delete("review");
+      url.searchParams.delete("section");
+    }
+    window.history.replaceState(null,"",url);
     render();
-    if(view==="feedback")updateReview();
+    if(inReview())updateReview();
   }));
   el("time").addEventListener("change",e=>update(e.target.value,false));
   el("controls").addEventListener("change",render);
-  el("refresh").addEventListener("click",()=>{update(null,false);if(view==="feedback")updateReview();});
+  el("refresh").addEventListener("click",()=>{update(null,false);if(inReview())updateReview();});
   el("form").addEventListener("submit",recalculate);
   el("form").addEventListener("input",()=>put("result",""));
   el("contract").addEventListener("change",()=>{el("price").value="";el("qty").value="";put("result","");});
   setInterval(()=>{
     if(document.visibilityState!=="visible")return;
-    if(view==="feedback")updateReview();
+    if(inReview())updateReview();
     else if(state&&state.through===state.stamps.at(-1)&&["now","quick"].includes(view))update(null,true);
     else afterTime();
   },15000);
@@ -415,5 +516,5 @@
     update(null,true);
   },250);
   update(null,false);
-  if(view==="feedback")updateReview();
+  if(inReview())updateReview();
 })();

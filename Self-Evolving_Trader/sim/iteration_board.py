@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from statistics import median
 
+from .goal_review import entries_panel, target_panel, validate_panels
 from .group_ledger import read
 from .quote_diagnostics import diagnostics
 from .regime_observation import digest
@@ -221,12 +222,15 @@ def snapshot(root, asof):
         + trial_files(sorted((root / "live/forward-top-161").glob("grade-*/result.json")), asof),
         "diagnostics": diagnostics(root, asof),
         "monthly": monthly(path.parent, asof, plan["design"]["规模"]),
+        "target": target_panel(path.parent, asof),
+        "entries": entries_panel(path.parent, asof),
     }
     validate(serialized)
     return serialized
 
 
 def validate(data):
+    validate_panels(data)
     require(data["paper"] is True and data["study"] == 146 and data["hours"] == 34896, "研究范围发生变化")
     require([v["size"] for v in data["portfolio"]] == [1, 1.25, 1.5, 1.75, 2], "仓位对照不完整")
     monthly_profiles = (data.get("monthly") or {}).get("portfolio", [])
