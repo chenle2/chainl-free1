@@ -159,6 +159,11 @@ def publish(root, label):
         root / "live/feedback" / label / "results",
         price_report(root / "settled/factor-study/iteration/minute-fills/pressure-gain"),
     )
+    path = root / "live/feedback-board" / f"{data['asof']}.json"
+    if path.exists():
+        existing = inspect_board(path)
+        require(all(existing.get(k) == v for k, v in data.items()), "已发布的账户快照与本次输入不同")
+        return path
     iteration = iteration_board.snapshot(root, data["asof"])
     if iteration is not None:
         data["iteration"] = iteration
@@ -171,7 +176,6 @@ def publish(root, label):
         "包含未允许字段",
     )
     checksum = sha256(encoded.encode()).hexdigest()
-    path = root / "live/feedback-board" / f"{data['asof']}.json"
     frozen(path, dict(checksum=checksum, data=encoded))
     return path
 

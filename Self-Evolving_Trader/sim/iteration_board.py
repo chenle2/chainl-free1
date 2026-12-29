@@ -59,6 +59,83 @@ def compare_windows(rows, decisions, sizes):
     return results
 
 
+def monthly(root, asof, sizes):
+    path = root / "switch-stability-151"
+    correction = root / "joint-feedback-150"
+    if not (path / "recheck/proof.json").is_file() or not (correction / "proof.json").is_file():
+        return None
+    proof = read(path / "proof.json")
+    copy = read(path / "recheck/proof.json")
+    require(all(proof[k] == copy[k] for k in ("plan", "files", "risk")), "独立复算结果不一致")
+    plan = json.loads(inspected(path.with_suffix(".json"), proof["plan"]))
+    if asof < plan["issued_ms"]:
+        return None
+    selected = plan["design"]["方案"].index([5, 90, 1])
+    rows = table(path, "profiles.csv", proof["files"])
+    starts = table(path, "rolling.csv", proof["risk"])
+    report = read(correction / "proof.json")
+    inspected(correction / "bounds.csv", report["files"]["bounds.csv"])
+    profiles = []
+    for size in sizes:
+        main = [r for r in rows if number(r["规模"]) == size and int(r["规则"]) == selected]
+        require(
+            len(main) == 16 and len({(r["入场"], r["高费"], r["名单"]) for r in main}) == 16,
+            "月度选择对照不完整",
+        )
+        require(
+            all(
+                int(r["小时"]) == 34896 and abs(number(r["每小时增量"]) * 34896 - number(r["增量"])) < 1e-6
+                for r in main
+            ),
+            "滚动方案时长或收益不一致",
+        )
+        standard = [r for r in main if int(r["入场"]) == 15 and not int(r["高费"]) and not int(r["名单"])]
+        require(len(standard) == 1, "月度主项重复")
+        s = standard[0]
+        net, delta = number(s["净收益"]), number(s["增量"])
+        rolling = [
+            r
+            for r in starts
+            if number(r["规模"]) == size
+            and int(r["入场"]) == 15
+            and not int(r["高费"])
+            and not int(r["名单"])
+        ]
+        require(
+            len(rolling) == 36 and len({(r["开始年"], r["开始月"]) for r in rolling}) == 36, "滚动窗口不完整"
+        )
+        require(
+            all(abs(number(r["新收益"]) - number(r["原收益"]) - number(r["增量"])) < 1e-6 for r in rolling),
+            "起点收益未核平",
+        )
+        gains = [number(r["增量"]) for r in rolling]
+        profiles.append(
+            {
+                "size": size,
+                "original": net - delta,
+                "net": net,
+                "rate": number(s["每小时"]),
+                "beforeRate": number(s["每小时"]) - number(s["每小时增量"]),
+                "increment": delta,
+                "draw": number(s["回撤"]),
+                "beforeDraw": number(s["回撤"]) - number(s["回撤增量"]),
+                "day": number(s["日损"]),
+                "minimum": min(number(r["增量"]) for r in main),
+                "stressWins": sum(number(r["增量"]) > 1e-7 for r in main),
+                "startWins": sum(x > 1e-7 for x in gains),
+                "profitable": sum(number(r["新收益"]) > 1e-7 for r in rolling),
+                "median": median(gains),
+                "worstStart": min(gains),
+            }
+        )
+    return {
+        "portfolio": profiles,
+        "proof": digest(path / "proof.json"),
+        "tests": report["tested"],
+        "passed": report["joint"],
+    }
+
+
 def trials(base, asof):
     summaries = []
     for path in sorted(base.glob("*/grade-*/result.json")):
@@ -125,6 +202,7 @@ def snapshot(root, asof):
             plan["design"]["规模"],
         ),
         "forward": trials(root / "live/public-forecast-147", asof),
+        "monthly": monthly(path.parent, asof, plan["design"]["规模"]),
     }
     validate(serialized)
     return serialized
@@ -133,7 +211,16 @@ def snapshot(root, asof):
 def validate(data):
     require(data["paper"] is True and data["study"] == 146 and data["hours"] == 34896, "研究范围发生变化")
     require([v["size"] for v in data["portfolio"]] == [1, 1.25, 1.5, 1.75, 2], "仓位对照不完整")
-    for v in data["portfolio"]:
+    monthly_profiles = (data.get("monthly") or {}).get("portfolio", [])
+    if monthly_profiles:
+        require(
+            [v["size"] for v in monthly_profiles] == [v["size"] for v in data["portfolio"]],
+            "不同版本仓位不齐",
+        )
+        for fixed, adaptive in zip(data["portfolio"], monthly_profiles, strict=True):
+            require(abs(fixed["original"] - adaptive["original"]) < 1e-6, "固定与切换版本的原始对照不同")
+            require(0 <= adaptive["profitable"] <= 36, "盈利起点计数异常")
+    for v in data["portfolio"] + monthly_profiles:
         require(abs(number(v["net"]) - number(v["rate"]) * data["hours"]) < 1e-7, "候选净收益不符")
         require(abs(number(v["original"]) - number(v["beforeRate"]) * data["hours"]) < 1e-7, "原版净收益不符")
         require(abs(v["net"] - v["original"] - number(v["increment"])) < 1e-7, "候选增量不符")
@@ -143,6 +230,7 @@ def validate(data):
         base = trial["accounts"][0]
         for row in trial["accounts"]:
             if row["valid"] and base["valid"]:
+                require(row["changed"] or abs(number(row["increment"])) < 1e-7, "相同成交错误计入收益改善")
                 require(
                     abs(number(row["net"]) - number(base["net"]) - number(row["increment"])) < 1e-7,
                     "模拟增量未核对",

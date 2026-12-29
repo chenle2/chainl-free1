@@ -188,6 +188,7 @@
 
   let follow=null,reviewEpoch=0;
   let iterationView="returns";
+  let iterationPolicy="monthly";
   function comparisonTable(area,id,headingText){
     const box=make(area,"div",undefined,"table");
     const report=make(box,"table");
@@ -212,17 +213,26 @@
     }
     const top=make(area,"div",undefined,"row");
     make(top,"h3","四年配对回放 · 80 USDT");
+    const policy=make(top,"select");
+    policy.setAttribute("aria-label","选择研究策略");
+    if(study.monthly)policy.append(new Option("按月选择 · 回看 90 天","monthly"));
+    policy.append(new Option("固定筛选","fixed"));
+    policy.value=study.monthly?iterationPolicy:"fixed";
+    policy.hidden=!study.monthly;
     const control=make(top,"select");
     control.setAttribute("aria-label","选择回放指标");
     control.append(new Option("每小时收益","returns"),new Option("风险与稳定性","risk"));
     control.value=iterationView;
     comparisonTable(area,"iterationPairs","同规模原版与候选版对比");
     const detail=make(area,"p");
+    const evaluation=make(area,"p");
     function draw(){
       const risk=iterationView==="risk";
+      const dynamic=policy.value==="monthly";
+      const source=dynamic?study.monthly:study;
       const fields=risk?["数量","原版回撤","候选回撤","日内最大亏损","压力改善","起点改善","最差起点增量"]:
         ["数量","原版每小时","候选每小时","候选累计","累计增量","最差压力增量"];
-      const rows=study.portfolio.map(r=>({
+      const rows=source.portfolio.map(r=>({
         selected:r.size===1,
         values:risk?[r.size+" 倍",percent(r.beforeDraw),percent(r.draw),num(r.day,3),
           r.stressWins+" / 16",r.startWins+" / 36",[gain(r.worstStart,2),r.worstStart]]:
@@ -232,8 +242,12 @@
       table("iterationPairs",fields,rows);
       detail.textContent=risk?
         "按 4 个入场分钟、2 组成本和 2 份名单对比。36 个起点分别重放 12 个月，时间有重叠。日内亏损 0.80 USDT 触发退出，跳价时可能超出。":
-        "每组回放 34,896 小时，含空仓等待、手续费、滑点及资金费。候选在原版上增加反向筛选和跨市场时段限制。增量按相同数量上限配对，最差值取 16 组压力条件。";
+        "每组回放 34,896 小时，含空仓等待、手续费、滑点及资金费。增量按相同数量上限配对，最差值取 16 组压力条件。";
+      evaluation.textContent=dynamic?
+        "每月用此前已结束的 90 天比较四项规则，选用最差执行条件下增量最高的一项。原量常规组有 "+source.portfolio[0].profitable+" 个起点盈利。联合复核 "+num(source.tests,0)+" 组历史对照，"+source.passed+" 组通过多重检验。":
+        "固定方案在原版上增加反向筛选和跨市场时段限制。";
     }
+    policy.addEventListener("change",()=>{iterationPolicy=policy.value;draw();});
     control.addEventListener("change",()=>{iterationView=control.value;draw();});
     draw();
   }

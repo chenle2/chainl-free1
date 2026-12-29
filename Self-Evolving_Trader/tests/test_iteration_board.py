@@ -124,3 +124,38 @@ def test_current_evaluation_is_hidden_until_all_receipts_have_arrived(tmp_path):
     source.write_text("{}")
     with pytest.raises(ValueError, match="输入变化"):
         iteration_board.trials(tmp_path, 3600051)
+
+
+def test_comparison_requires_identical_original_account_and_no_phantom_increment():
+    values = [
+        {
+            "size": s,
+            "net": 6,
+            "original": 5,
+            "increment": 1,
+            "rate": 6 / 34896,
+            "beforeRate": 5 / 34896,
+            "startWins": 25,
+            "stressWins": 15,
+        }
+        for s in [1, 1.25, 1.5, 1.75, 2]
+    ]
+    monthly = [{**v, "profitable": 33} for v in values]
+    leg = {"valid": True, "changed": False, "net": 0.01, "increment": 0.0}
+    trial = {"minutes": 60, "accounts": [leg.copy() for _ in range(4)]}
+    board = {
+        "study": 146,
+        "paper": True,
+        "hours": 34896,
+        "portfolio": values,
+        "monthly": {"portfolio": monthly},
+        "forward": [trial],
+    }
+    iteration_board.validate(board)
+    monthly[3]["original"] += 0.1
+    with pytest.raises(ValueError, match="原始对照不同"):
+        iteration_board.validate(board)
+    monthly[3]["original"] = 5
+    trial["accounts"][-1]["increment"] = 0.02
+    with pytest.raises(ValueError, match="相同成交"):
+        iteration_board.validate(board)
