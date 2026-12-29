@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from sim.leveraged_day import capacity, simulate
+from sim.single_opportunity import horizons, subsets, summarize_days
 
 
 def scenario(lev, size, mmr):
@@ -24,6 +25,28 @@ def scenario(lev, size, mmr):
     journal = np.zeros((1, 17))
     journal[:, 11] = np.inf
     return [ticks, period, lot, market, quotes, marks, signals, allow, cfg, 0, 24, state, 1, journal]
+
+
+def test_single_entry_stops_retries_and_excludes_missing_or_liquidated_paths():
+    args = scenario(3, 1.8, 0.05)
+    args[3][:, :, 5] = 1
+    args[4][0, 15, 0, 3:] *= 1.1
+    args[5][2, 16, 0, 2] = 60
+    args[5][4, 18, 0, 1] = np.nan
+    args[5][8, 28, 0] = [100, 120, 100, 120]
+    args[4][8, 29, 0, 3:] *= 1.2
+    weights = np.ones((24, 1))
+    risk = np.zeros((24, 1))
+    risk[8] = 1
+    lengths = np.array([1, 3, 6])
+    net, status, _ = horizons(*args[:6], risk, args[8], lengths, 0, 24)
+    assert np.all(status[0] == -1)
+    assert status[2, 0, 1, 0] == 1 and status[4, 0, 1, 0] == 2
+    assert net[8, 0, 1, 0] > 10 and status[8, 0, 0, 0] == -2
+    groups = subsets(args[6], weights, np.full((24, 1), "A"), "A", 0.125)
+    rows, hits = summarize_days(net, status, groups, 10)
+    assert rows[0, 0, 7] >= 10 and hits[8, 3, 0]
+    assert rows[0, 7, 7] == 0 and not hits[:, 7].any()
 
 
 def test_unrealized_target_can_miss_when_closing():
