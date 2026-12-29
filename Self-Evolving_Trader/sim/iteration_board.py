@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import json
+from statistics import median
+
+from .group_ledger import read
+from .regime_observation import digest
+from .study_snapshot import inspected, number, require, table
+
+
+def compare_windows(rows, decisions, sizes):
+    results = []
+    for size in sizes:
+        subset = [r for r in rows if number(r["规模"]) == size]
+        primary = [r for r in subset if int(r["入场"]) == 15 and not int(r["高费"]) and not int(r["名单"])]
+        starts = [r for r in primary if int(r["月数"]) == 12]
+        main = [r for r in primary if int(r["月数"]) == 48]
+        require(len(main) == 1 and len(starts) == 36, "主要评估区间不完整")
+        require(len({(v["开始年"], v["开始月"]) for v in starts}) == 36, "启动时点重复")
+        data = main[0]
+        stress = [r for r in subset if int(r["月数"]) == 48]
+        require(
+            len(stress) == 16 and len({(r["入场"], r["高费"], r["名单"]) for r in stress}) == 16, "压力组不齐"
+        )
+        summary = [
+            r for r in decisions if number(r["规模"]) == size and int(r["入场"]) == 15 and not int(r["高费"])
+        ]
+        require(len(summary) == 1, "启动评估缺失")
+        require(all(int(r["小时"]) == 34896 for r in stress), "四年小时数变化")
+        for r in subset:
+            amount = number(r["新净收益"]) - number(r["原净收益"])
+            require(abs(amount - number(r["增量"])) < 1e-6, "配对增量不符")
+            require(abs(amount - number(r["每小时增量"]) * number(r["小时"])) < 1e-6, "增量低于核算精度")
+        gains = [number(r["增量"]) for r in starts]
+        positive = sum(v > 1e-7 for v in gains)
+        require(
+            positive == int(summary[0]["改善起点"])
+            and abs(median(gains) - number(summary[0]["中位数"])) < 1e-7,
+            "滚动起点核算不符",
+        )
+        results.append(
+            {
+                "size": size,
+                "original": number(data["原净收益"]),
+                "net": number(data["新净收益"]),
+                "beforeRate": number(data["原每小时"]),
+                "rate": number(data["新每小时"]),
+                "beforeDraw": number(data["原回撤"]),
+                "draw": number(data["新回撤"]),
+                "day": number(data["新日损"]),
+                "increment": number(data["增量"]),
+                "minimum": min(number(v["增量"]) for v in stress),
+                "stressWins": sum(number(v["增量"]) > 1e-7 for v in stress),
+                "startWins": positive,
+                "median": median(gains),
+                "worstStart": min(gains),
+            }
+        )
+    return results
+
+
+def trials(base, asof):
+    summaries = []
+    for path in sorted(base.glob("*/grade-*/result.json")):
+        result = read(path)
+        if result["finish"] > asof:
+            continue
+        require(result["paper"] is True and result["minutes"] in (15, 60), "未标明本地模拟")
+        run = path.parent.parent
+        require(all(digest(run / f) == h for f, h in result["sources"].items()), "本地模拟输入变化")
+        receipt = read(run / f"books-{result['minutes']}.json")
+        if receipt["saved"] > asof or any(
+            read(f)["received"] > asof for f in (path.parent / "receipts").glob("*.json")
+        ):
+            continue
+        hours = (number(result["finish"]) / 1000 - number(result["start"])) / 3600
+        require(abs(number(result["hours"]) - hours) < 1e-8 and hours > 0, "本地模拟时间异常")
+        accounts = []
+        for name, r in result["accounts"].items():
+            if r["valid"]:
+                require(abs(number(r["net"]) - number(r["perHour"]) * hours) < 1e-7, "实际观察时间未对齐")
+                require(
+                    abs(number(r["net"]) - number(r["gross"]) + number(r["fee"]) + number(r["funding"]))
+                    < 1e-7,
+                    "本地净收益未核对",
+                )
+            accounts.append(
+                {
+                    "name": name,
+                    "valid": r["valid"],
+                    "changed": r["changed"],
+                    "trades": len(r.get("legs", {})),
+                    "net": r["net"] if r["valid"] else None,
+                    "rate": r["perHour"],
+                    "increment": r["increment"],
+                }
+            )
+        summaries.append(
+            {
+                "start": result["start"],
+                "minutes": result["minutes"],
+                "accounts": accounts,
+                "proof": digest(path),
+            }
+        )
+    return summaries
+
+
+def snapshot(root, asof):
+    path = root / "settled/factor-study/iteration/minute-fills/pressure-gain/entry-starts-146"
+    if not (path / "proof.json").is_file():
+        return None
+    cert = read(path / "proof.json")
+    plan = json.loads(inspected(path.with_suffix(".json"), cert["plan"]))
+    if asof < plan["issued_ms"]:
+        return None
+    serialized = {
+        "study": 146,
+        "paper": True,
+        "hours": 34896,
+        "proof": digest(path / "proof.json"),
+        "portfolio": compare_windows(
+            table(path, "accounts.csv", cert["files"]),
+            table(path, "decisions.csv", cert["files"]),
+            plan["design"]["规模"],
+        ),
+        "forward": trials(root / "live/public-forecast-147", asof),
+    }
+    validate(serialized)
+    return serialized
+
+
+def validate(data):
+    require(data["paper"] is True and data["study"] == 146 and data["hours"] == 34896, "研究范围发生变化")
+    require([v["size"] for v in data["portfolio"]] == [1, 1.25, 1.5, 1.75, 2], "仓位对照不完整")
+    for v in data["portfolio"]:
+        require(abs(number(v["net"]) - number(v["rate"]) * data["hours"]) < 1e-7, "候选净收益不符")
+        require(abs(number(v["original"]) - number(v["beforeRate"]) * data["hours"]) < 1e-7, "原版净收益不符")
+        require(abs(v["net"] - v["original"] - number(v["increment"])) < 1e-7, "候选增量不符")
+        require(0 <= v["startWins"] <= 36 and 0 <= v["stressWins"] <= 16, "统计数量异常")
+    for trial in data["forward"]:
+        require(len(trial["accounts"]) == 4 and trial["minutes"] in (15, 60), "模拟对照数量异常")
+        base = trial["accounts"][0]
+        for row in trial["accounts"]:
+            if row["valid"] and base["valid"]:
+                require(
+                    abs(number(row["net"]) - number(base["net"]) - number(row["increment"])) < 1e-7,
+                    "模拟增量未核对",
+                )

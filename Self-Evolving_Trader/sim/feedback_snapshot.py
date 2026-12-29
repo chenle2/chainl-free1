@@ -1,12 +1,15 @@
 from __future__ import annotations
-from collections import Counter, defaultdict
-from hashlib import sha256
+
 import json
 import math
 import re
-from .study_snapshot import table, inspected, number, require
+from collections import Counter, defaultdict
+from hashlib import sha256
+
+from . import iteration_board
 from .group_ledger import frozen, read
 from .regime_observation import digest
+from .study_snapshot import inspected, number, require, table
 
 
 def categories(rows):
@@ -156,6 +159,9 @@ def publish(root, label):
         root / "live/feedback" / label / "results",
         price_report(root / "settled/factor-study/iteration/minute-fills/pressure-gain"),
     )
+    iteration = iteration_board.snapshot(root, data["asof"])
+    if iteration is not None:
+        data["iteration"] = iteration
     encoded = json.dumps(data, allow_nan=False, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     require(
         all(
@@ -183,6 +189,8 @@ def inspect_board(file):
         "反馈时点未通过",
     )
     statement(value["venue"])
+    if "iteration" in value:
+        iteration_board.validate(value["iteration"])
     cov = value["coverage"]
     require(cov["gain"] + cov["loss"] + cov["flat"] + cov["missing"] == cov["windows"], "反馈样本未核对")
     require(sum(c["cases"] for c in cov["factors"]) == cov["loss"], "原因分组未核对")
