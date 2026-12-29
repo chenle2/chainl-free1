@@ -7,6 +7,7 @@ import pytest
 from sim.depth_budget import adapt_order_set, visible_samples
 from sim.margin_quote import enlarged_book, settle_exposure, sized_orders
 from sim.observed_top import first_snapshot
+from sim.visible_entry import attempts, replay
 
 
 def market():
@@ -56,6 +57,36 @@ def test_depth_uses_past_quotes_and_rechecks_actual_liquidity_at_entry():
     assert rejected["gross"] == 0 and rejected["skipped"] == {"X": "首档可见数量不足"}
     _, next_book = first_snapshot([["X", 81000, 80900, 2.5, 2.501, 20, 999]], ["X"], 80000, 2500, 90000)
     assert enlarged_book(proposal, ["X"], next_book, fees, rules, 0.05)["gross"] > 0
+
+
+def test_visible_slices_use_only_the_first_quote_in_each_minute_and_preserve_the_cap():
+    order, terms, rules, fees, _ = market()
+    fee = {**fees, "日损": 4.0}
+    orders = sized_orders([order], terms, [(2, 1.2)], 80, rules)[0]["orders"]
+    rows = [
+        ["X", 1000, 900, 2.5, 2.501, 25, 999],
+        ["X", 61000, 60700, 2.48, 2.481, 1000, 999],
+        ["X", 62000, 61890, 2.5, 2.501, 1000, 999],
+        ["X", 121050, 120400, 2.5, 2.501, 35, 999],
+        ["X", 181100, 180900, 2.5, 2.501, 999, 999],
+    ]
+    _, first = first_snapshot(rows, ["X"], 0, 2500, 90000)
+    quotes = attempts(first, rows, 0, 3, 2500)
+    stamp, final = first_snapshot([["X", 301200, 300050, 2.44, 2.441, 999, 999]], ["X"], 300000, 2500, 90000)
+    marks = [[2.5, 2.51, 2.49, 2.5] for _ in range(5)]
+    price = [[2.5, 2.51, 2.49, 2.5, 500, 500, 1250, 1250] for _ in range(5)]
+    data = {"X": (price, marks, [])}
+    limits = {"leverage": 2, "maintenance": 0.05, "share": 0.2, "limit": 96.0, "goal": 10.5}
+    args = (orders, {"X": [final["X"]]}, quotes, data, 0, stamp, fee, rules, terms, limits)
+    initial, base = replay(*args, (0, 0, 1.0))
+    assert initial[0][5] == 0 and base["valid"] and base["net"] == 0
+    trace, actual = replay(*args, (3, 1, 1.0))
+    assert [r[5] for r in trace] == [5, 0, 7, 26] and actual["valid"]
+    assert max(r[6] for r in trace) <= sum(r[6] for r in trace) <= 96
+    assert float(actual["legs"]["X"]["entries"]["qty"]) == 38.0
+    marks[0][1] = 2.70
+    evidence, risk = replay(*args, (3, 1, 1.0))
+    assert len(evidence) == 1 and not risk["valid"] and risk["net"] is None
 
 
 def test_larger_notional_is_not_implied_by_leverage_and_fast_move_precedes_stop():

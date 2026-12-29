@@ -3,7 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from sim.conditional_fills import eligible_retry, run_session
 from sim.execution_mix import increment, schedule_capacity, switched
+from sim.fill_attribution import allocate_fills
 from sim.overnight_cash import reconcile
 from sim.partial_account import staged
 
@@ -52,6 +54,76 @@ def test_same_ticket_aggregates_quantity_and_protects_the_original_limit():
     assert np.all(np.diff(orders[:-1, 13]) >= 0) and np.allclose(orders[:-1, 14], 10)
     view = schedule_capacity(setup[4][0, :, 0], 1, setup[2][0, :, 0], 0.001, setup[8], 96.0, 3)
     assert view[5] == 3 and view[7] == 9 and view[8] == pytest.approx(new[7])
+
+    def market_rule(stamp, col):
+        return str(col), setup[2][0, 0, col]
+
+    def funding(first, last, col, symbol):
+        return [(h * 3600, float(setup[3][h - 16, col, 2])) for h in range(first, last + 1)]
+
+    def quote_at(stamp, col, symbol):
+        ref = int((stamp - setup[0][0]) // 60)
+        return setup[4].reshape(-1, 1, 5)[ref - 1, col, 0], 0.0
+
+    split = allocate_fills(
+        orders,
+        new[None, :],
+        new[1],
+        market_rule,
+        funding,
+        quote_at,
+        {"初始": 80.0, "起点": 16 * 3600, "容差": 1e-6},
+        3,
+    )
+    assert len(split) == 3 and sum(row[-2] for row in split) == pytest.approx(new[13])
+    corrupt = orders.copy()
+    corrupt[1, 13] -= 0.1
+    with pytest.raises(ValueError, match="保护"):
+        allocate_fills(
+            corrupt,
+            new[None, :],
+            new[1],
+            market_rule,
+            funding,
+            quote_at,
+            {"初始": 80.0, "起点": 16 * 3600, "容差": 1e-6},
+            3,
+        )
+
+
+def test_prior_volume_sign_has_no_current_or_future_input():
+    data = fixture()
+    tape = data[4][0, :, 0]
+    tape[:16, 1] = 2_500
+    tape[:16, 3] = 25_000
+    assert eligible_retry(tape, 16, 1, 0.4, 10.0, 1)
+    tape[16:, 2] = 50_000
+    tape[16:, 4] = 500_000
+    assert eligible_retry(tape, 16, 1, 0.4, 10.0, 1)
+    assert not eligible_retry(tape, 17, 1, 0.4, 10.0, 1)
+    assert not eligible_retry(tape, 16, -1, 0.4, 10.0, 1)
+    assert not eligible_retry(tape, 16, 1, 0.2, 10.0, 4)
+
+
+def test_conditional_retry_preserves_original_amount_and_time_when_disabled():
+    setup = fixture()
+    reference, entries = account(setup, 3, 1)
+    for gate in (0, 1, 2):
+        state = np.array([80.0, 80.0, 0.0, 80.0, 0.0, 80.0, 80.0, 0.0])
+        ledger = np.zeros((1, 28))
+        ledger[:, 11] = np.inf
+        timeline = np.zeros((60, 16))
+        plan = np.array([[2, 3, 1, gate, 1.2, 0.25, 10.1, 0.05]])
+        counts = np.zeros((1, 2), dtype=np.int64)
+        result = run_session(*setup, 0, 24, state, 1, ledger, np.array([True]), plan, timeline, counts)
+        assert result[0] == 0
+        if gate == 0:
+            np.testing.assert_array_equal(ledger[0], reference)
+            np.testing.assert_array_equal(timeline[: int(state[7])], entries)
+        else:
+            assert counts[0, 0] > 0
+            assert ledger[0, 24] <= 96.0
+            assert (counts[0, 1] == 0) == (gate == 1)
 
 
 def test_no_repeated_entry_after_protection_or_price_violation():
