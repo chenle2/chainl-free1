@@ -6,6 +6,7 @@ from pathlib import Path
 from .feedback import require, stable_sum
 from .group_ledger import frozen, read
 from .public_marks import settle
+from .quote_diagnostics import scenarios
 from .regime_observation import digest
 
 
@@ -61,7 +62,7 @@ def split_leg(leg, first, last, receipt):
         "funding": leg["funding"],
         "net": leg["net"],
         "ageMs": first["received"] - first["event"],
-        "roundTripMs": first["received"] - first["opened"],
+        "roundTripMs": first["received"] - first["opened"] if "opened" in first else None,
         "spreadBps": float(order["spread_bps"]),
         "targetToBook": direction * qty * (float(order["reference"]) - start),
         "bestMarkNet": leg["maximum"],
@@ -124,7 +125,19 @@ def case(folder, minutes, plan, available):
     orders = read(folder / "orders.json")
     intent = read(folder / "intent.json")
     require(opening["orders"] == closing["orders"] == digest(folder / "orders.json"), "订单依据变化")
-    require(intent["issued"] < opening["start"] * 1000 <= orders["published"], "意向未提前封存")
+    if "定价分钟" in spec:
+        base = plan.parent / "public-forecast-147.json"
+        expected = [h for f, h in read(plan)["inputs"].items() if Path(f).name == base.name]
+        require(expected == [digest(base)], "基础规则摘要变化")
+        pricing = (spec["时点"] + spec["定价分钟"] * 60) * 1000
+        require(
+            intent["issued"] < pricing <= orders["published"] < opening["start"] * 1000, "两阶段公布时间异常"
+        )
+        require(orders["intent"] == digest(folder / "intent.json"), "定价意向发生变化")
+        terms = read(base)["design"]
+    else:
+        require(intent["issued"] < opening["start"] * 1000 <= orders["published"], "意向未提前封存")
+        terms = spec
     require(tuple(outcome["accounts"]) == tuple(spec["对照"]), "账户范围发生变化")
     receipts = {q.stem: read(q) for q in (path / "receipts").glob("*.json")}
     last = max([closing["saved"], *[v["received"] for v in receipts.values()]])
@@ -135,7 +148,7 @@ def case(folder, minutes, plan, available):
     for name, account in outcome["accounts"].items():
         if not account["valid"]:
             continue
-        simulated = settle(opening["accounts"][name], opening["start"], market, closing["books"], spec)
+        simulated = settle(opening["accounts"][name], opening["start"], market, closing["books"], terms)
         require(all(account[k] == v for k, v in simulated.items()), "逐笔模拟复验差异")
         for coin, leg in simulated["legs"].items():
             row = split_leg(leg, opening["books"][coin], closing["books"][coin], receipts[coin])
@@ -144,7 +157,7 @@ def case(folder, minutes, plan, available):
     issues = [
         {
             "symbol": symbol,
-            "roundTripMs": row["received"] - row["opened"],
+            "roundTripMs": row["received"] - row["opened"] if "opened" in row else None,
             "ageMs": row["received"] - row["event"] if row.get("event") else None,
             "error": row.get("error", "盘口未通过时效检查"),
         }
@@ -204,13 +217,8 @@ def evidence(early, final):
 
 
 def archive(root, available):
-    plan = root / "settled/factor-study/iteration/minute-fills/pressure-gain/public-forecast-147.json"
-    source = root / "live/public-forecast-147"
-    if not plan.exists() or not source.is_dir():
-        return []
     results = []
-    for t in read(plan)["design"]["时点"]:
-        path = source / str(t)
+    for plan, path, t in scenarios(root):
         earlier = case(path, 15, plan, available)
         final = case(path, 60, plan, available)
         if earlier is None and final is None:

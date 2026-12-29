@@ -197,6 +197,29 @@
     report.createTHead();
     report.createTBody();
   }
+  function showHoldingPaths(area,diagnostics){
+    if(!diagnostics?.length)return;
+    make(area,"h3","原版持仓路径 · 事后估算");
+    comparisonTable(area,"holdingPaths","各时点按原保护规则估算的账户净损益");
+    const starts=[...new Set(diagnostics.map(row=>row.start))];
+    const levels=[15,60,180,360];
+    const rows=starts.map(start=>{
+      const samples=diagnostics.filter(row=>row.start===start);
+      const first=samples.flatMap(row=>row.stops).sort((a,b)=>a.at-b.at)[0];
+      const values=levels.map(minutes=>{
+        const v=samples.find(s=>s.minutes===minutes);
+        return v?[gain(v.net,5),v.net]:"—";
+      });
+      const event=first?first.symbol+" "+clock(Math.floor(first.at/1000)).slice(11,16):"—";
+      return {values:[clock(start).slice(5,16),...values,event]};
+    });
+    table("holdingPaths",["入场","15 分钟","1 小时","3 小时","6 小时","首次保护退出"],rows);
+    make(area,"p","沿用原版模拟入场，按历史最优买卖价和相同止损复算。各列是不同退出时点的估值，不相加，不计入正式结算。");
+    for(const item of diagnostics.filter(r=>r.minutes===60&&r.range)){
+      const band=item.range.map(v=>gain(v,5)).join(" 至 ");
+      make(area,"p",clock(item.start).slice(5,16)+" 入场，满一小时后的 90 秒内有 "+item.samples+" 个可用报价，估值范围 "+band+" USDT。");
+    }
+  }
   function iteration(area,study){
     if(!study)return;
     if(study.forward.length){
@@ -204,13 +227,15 @@
       comparisonTable(area,"paperPairs","同一盘口的模拟对照");
       const rows=study.forward.flatMap(s=>s.accounts.map(a=>({
         selected:a.name==="反向与交集",
-        values:[clock(s.start).slice(5,16),s.minutes+" 分钟",a.name,a.trades,
-          a.changed?"有变化":"相同",a.valid?[gain(a.net,5),a.net]:"待复核",
+        values:[clock(s.start).slice(5,16),s.minutes+" 分钟",s.source||"深度盘口",a.name,a.trades,
+          a.changed?"有变化":"相同",a.valid?[gain(a.net,5),a.net]:a.issue||"待复核",
           a.increment==null?"—":[gain(a.increment,5),a.increment]]
       })));
-      table("paperPairs",["开始时间","观察时长","规则","开仓数","与原版成交对比","净收益","相对原版"],rows);
-      make(area,"p","15 分钟用于观察，60 分钟为主要评价时点。同一笔持仓的两次估值分开列示。反向筛选按最近六个月的模型结果暂停部分新仓，交集指两处现货市场的成交记录均不足。");
+      table("paperPairs",["开始时间","时长","行情","规则","开仓数","成交对比","净收益","相对原版"],rows);
+      make(area,"p","60 分钟为主要评价时点。报价迟到时保留可核对的净收益，原版缺价时暂不计算增量。相同成交只计一次，15 分钟的估值用于观察。");
+      make(area,"p","反向筛选按近六个月的模型结果暂停部分新仓。交集指两处现货市场成交记录均不足。相对偏离比较个币和市场的涨跌，盘初反转还要求前 12 分钟的方向与偏离相反。");
     }
+    showHoldingPaths(area,study.diagnostics);
     const top=make(area,"div",undefined,"row");
     make(top,"h3","四年配对回放 · 80 USDT");
     const policy=make(top,"select");

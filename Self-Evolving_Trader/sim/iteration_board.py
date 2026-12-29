@@ -4,6 +4,7 @@ import json
 from statistics import median
 
 from .group_ledger import read
+from .quote_diagnostics import diagnostics
 from .regime_observation import digest
 from .study_snapshot import inspected, number, require, table
 
@@ -145,8 +146,12 @@ def monthly(root, asof, sizes):
 
 
 def trials(base, asof):
+    return trial_files(sorted(base.glob("*/grade-*/result.json")), asof)
+
+
+def trial_files(files, asof):
     summaries = []
-    for path in sorted(base.glob("*/grade-*/result.json")):
+    for path in files:
         result = read(path)
         if result["finish"] > asof:
             continue
@@ -185,6 +190,7 @@ def trials(base, asof):
         summaries.append(
             {
                 "start": result["start"],
+                "source": "最优报价" if "records" in receipt else "深度盘口",
                 "minutes": result["minutes"],
                 "accounts": accounts,
                 "proof": digest(path),
@@ -211,7 +217,9 @@ def snapshot(root, asof):
             table(path, "decisions.csv", cert["files"]),
             plan["design"]["规模"],
         ),
-        "forward": trials(root / "live/public-forecast-147", asof),
+        "forward": trials(root / "live/public-forecast-147", asof)
+        + trial_files(sorted((root / "live/forward-top-161").glob("grade-*/result.json")), asof),
+        "diagnostics": diagnostics(root, asof),
         "monthly": monthly(path.parent, asof, plan["design"]["规模"]),
     }
     validate(serialized)
