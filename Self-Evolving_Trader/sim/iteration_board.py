@@ -74,6 +74,13 @@ def monthly(root, asof, sizes):
     rows = table(path, "profiles.csv", proof["files"])
     starts = table(path, "rolling.csv", proof["risk"])
     report = read(correction / "proof.json")
+    expanded = root / "expanded-audit-158"
+    if (expanded / "proof.json").is_file():
+        latest = read(expanded / "proof.json")
+        design = json.loads(inspected(expanded.with_suffix(".json"), latest["plan"]))
+        if design["issued_ms"] <= asof:
+            require(latest["tested"] >= report["tested"], "联合对照范围缩小")
+            correction, report = expanded, latest
     inspected(correction / "bounds.csv", report["files"]["bounds.csv"])
     profiles = []
     for size in sizes:
@@ -132,6 +139,7 @@ def monthly(root, asof, sizes):
         "portfolio": profiles,
         "proof": digest(path / "proof.json"),
         "tests": report["tested"],
+        "correctionProof": digest(correction / "proof.json"),
         "passed": report["joint"],
     }
 

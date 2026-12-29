@@ -1,14 +1,18 @@
 from __future__ import annotations
-from pathlib import Path
+
 import argparse
 import json
-from sim.regime_observation import digest
+from pathlib import Path
+
+from feedback_checkpoint import OUT, capture
+from feedback_evaluate import build
+from feedback_market_sources import DEST, restored
+
 from sim.feedback import require
 from sim.feedback_snapshot import inspect_board, publish
 from sim.group_ledger import read
-from feedback_checkpoint import capture, OUT
-from feedback_evaluate import build
-from feedback_market_sources import DEST, restored
+from sim.regime_observation import digest
+from sim.trial_review import archive
 
 
 def verify(folder):
@@ -37,20 +41,22 @@ def finish(label, through):
     report = verify(OUT / label)
     published = publish(Path("evaluations"), label)
     data = inspect_board(published)
+    public = archive(Path("evaluations"), data["asof"])
     require(
         report["venue"] == data["venue"] and report["strategies"] == data["coverage"]["arms"],
         "面板与结论不一致",
     )
     print(
         json.dumps(
-            dict(
-                label=label,
-                verified=True,
-                through=report["asOf"],
-                strategies=report["strategies"],
-                board=str(published),
-                review=str(OUT / label / "review.json"),
-            ),
+            {
+                "label": label,
+                "verified": True,
+                "through": report["asOf"],
+                "strategies": report["strategies"],
+                "board": str(published),
+                "observations": public,
+                "review": str(OUT / label / "review.json"),
+            },
             ensure_ascii=False,
         )
     )
@@ -64,17 +70,20 @@ def resume():
         "索引校验失败",
     )
     r = verify(folder)
+    index = read(DEST / marker["label"] / "results/proof.json")
+    public = archive(Path("evaluations"), index["available"])
     print(
         json.dumps(
-            dict(
-                last=r["asOf"],
-                ledger=r["venue"]["net"],
-                source=r["files"],
-                checks=str(folder / "verified.json"),
-                feedback=read(folder / "next.json"),
-                simulationEnd=r["authorizedUntil"],
-                live=False,
-            ),
+            {
+                "last": r["asOf"],
+                "observations": public,
+                "ledger": r["venue"]["net"],
+                "source": r["files"],
+                "checks": str(folder / "verified.json"),
+                "feedback": read(folder / "next.json"),
+                "simulationEnd": r["authorizedUntil"],
+                "live": False,
+            },
             ensure_ascii=False,
             indent=2,
         )
