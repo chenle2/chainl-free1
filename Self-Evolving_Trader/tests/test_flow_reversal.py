@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from sim.family_coverage import coverage, daily_ceiling
+from sim.flow_execution import excursion, trade_costs
 from sim.flow_reversal import reserve_hours, reversal, splice
 
 
@@ -63,6 +64,26 @@ def test_fixed_entry_slot_is_reserved_even_after_failed_execution():
     merged, permit = splice(original, before, active, propose, flag, False)
     np.testing.assert_array_equal(merged[:24], original[:24])
     np.testing.assert_array_equal(permit[24:], propose[24:])
+
+
+def test_price_comparison_uses_only_identical_instruments_and_exact_horizon():
+    n = 50
+    stamps = np.arange(n) * 3600
+    spans = np.array([[0, 20], [20, n]])
+    tape = np.ones((n, 60, 1, 5)) * 100
+    tape[:, :, :, 3:] = 10000
+    tape[3, 14, 0, 0] = 105
+    bars = np.zeros((n, 1, 7))
+    bars[:, :, 4] = 0.01
+    slots = np.zeros((n, 2), dtype=np.int64)
+    slots[[0, 19], 0] = 1
+    config = np.array([80.0, 2, 1.2, 0.5, 0.05, 10.1, 0.06, 0.05, 15, 1, 0.0005, 0.0002, 0.01, 0.0025, 28800])
+    no_cost = trade_costs(config, 3)
+    assert no_cost[10] == no_cost[11] == 0 and config[10] > 0.0001
+    early, paths = excursion(stamps, spans, tape, bars, slots, np.ones((n, 1)), config, 12, [3, 24], 28800)
+    assert len(early) == 2 and paths[0, 0, 1] == pytest.approx(500)
+    assert np.isnan(paths[1]).all() and np.isnan(paths[0, 1]).all()
+    assert paths[0, 0, -1] < paths[0, 0, -2] < 0
 
 
 def test_family_diagnostic_separates_impossible_days_and_unknown_risk():
