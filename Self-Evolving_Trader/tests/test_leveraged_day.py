@@ -3,7 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from sim.continuous_cash import loss_fraction, run_section, score_days
 from sim.leveraged_day import capacity, simulate
+from sim.minute_delay import simultaneous
 from sim.single_opportunity import horizons, subsets, summarize_days
 
 
@@ -47,6 +49,46 @@ def test_single_entry_stops_retries_and_excludes_missing_or_liquidated_paths():
     rows, hits = summarize_days(net, status, groups, 10)
     assert rows[0, 0, 7] >= 10 and hits[8, 3, 0]
     assert rows[0, 7, 7] == 0 and not hits[:, 7].any()
+
+
+def test_delay_requires_the_same_leg_to_fill_before_crediting_a_price_difference():
+    args = scenario(2, 1.8, 0.05)
+    identical = simultaneous(*args[:9], 0)
+    assert np.all(identical[:, 8] > 0) and np.all(identical[:, 9] == 0)
+    quotes = args[4]
+    quotes[0, 17, 0, 0] = 97
+    quotes[0, 18, 0, 3:] = 970000
+    quotes[1, 18, 0, 3:] = 1100000
+    later = simultaneous(*args[:9], 3)
+    assert later[0, 8] == later[0, 4] and later[0, 9] > 0
+    assert later[1, 4] > 0 and later[1, 6] == later[1, 8] == later[1, 9] == 0
+    assert simulate(*args)[0] == 0
+    assert identical[0, 4] * identical[0, 5] == pytest.approx(args[-1][0, 7])
+
+
+def test_continuous_capital_uses_only_settled_cash_and_retains_the_initial_path():
+    args = scenario(2, 1.8, 0.05)
+    args[0] = np.arange(48) * 3600 + 16 * 3600
+    args[1][0, 1] = 48
+    for i in range(3, 8):
+        args[i] = np.concatenate([args[i], args[i]])
+    args[5][10, 30, 0] = [100, 115, 100, 115]
+    args[4][10, 31, 0, 3:] = 110 * 10000
+    args[8][3] = 0.5
+    args[10] = 48
+    args[-1] = np.repeat(args[-1], 2, axis=0)
+    baseline = args[-1].copy()
+    state = args[11].copy()
+    assert simulate(*args)[0] == 0
+    assert run_section(*args[:11], state, 1, baseline, 0, 4.0)[0] == 0
+    np.testing.assert_array_equal(baseline, args[-1])
+    assert baseline[0, 1] > 90 and baseline[1, 0] == pytest.approx(baseline[0, 1])
+    values = score_days(args[0][0], baseline, state, 80.0, 0, -1, 10.0, [])
+    assert values[13] > 90 and values[14:16] == [1, 1]
+    assert values[8] == pytest.approx((state[0] - 80.0) / 48)
+    assert loss_fraction(100.0, 80.0, 0.5, 0.05, 4.0, 1) == pytest.approx(0.045)
+    assert loss_fraction(100.0, 80.0, 0.5, 0.05, 4.0, 2) == pytest.approx(0.04)
+    assert loss_fraction(75.0, 80.0, 0.5, 0.05, 4.0, 2) == pytest.approx(0.05)
 
 
 def test_unrealized_target_can_miss_when_closing():
