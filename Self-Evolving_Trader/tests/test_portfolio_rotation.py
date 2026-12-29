@@ -3,9 +3,18 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from sim.basket import Panel
 from sim.entry_filter import EntrySignals, first_signal
+from sim.family_signal import paired_families, request_candidates
 from sim.holding_filter import InterestHistory, expansion_rule
-from sim.portfolio_rotation import RiskRule, combine_targets, limit_short, observe_risk, selected_targets
+from sim.net_rate import RateMarket
+from sim.portfolio_rotation import (
+    RiskRule,
+    combine_targets,
+    limit_short,
+    observe_risk,
+    selected_targets,
+)
 from sim.volume_allocation import match_volume
 
 
@@ -39,6 +48,27 @@ def test_entry_rejections_and_hold_resets_are_independent():
     assert paths.persistent[18, 0] < 0.0
     assert paths.expansion[6, 3] == 0.0 and paths.expansion[18, 3] == 0.0 and paths.persistent[6, 3] < 0.0
     assert paths.expansion[30, 3] > 0.0
+
+
+def test_two_exit_signals_share_a_preceding_cutoff_and_different_exclusions():
+    time, signals, oi = live_ledger()
+    stamps = np.arange(time[0] - 170 * 3600, time[-1] - 3600, 3600)
+    market = np.ones((len(stamps), 6))
+    tick = np.ones(6) * 0.001
+    panel = Panel(
+        tuple("ABCDEF"), stamps, 3600, market, market, market, market, market, market * 0.5, market * 0, tick
+    )
+    view = RateMarket(panel, market, tick, tick, tick, market > 0)
+    interest = np.zeros((len(time) + 24, 6, 6))
+    interest[:, :, 0] = oi.log_quantity
+    cash = np.stack([market, market * 0.5], axis=2)
+    profiles, ongoing, added = paired_families(time, view, interest, cash, signals, 0, 52)
+    assert profiles[36].shape == profiles[56].shape == (40, 6)
+    assert not np.array_equal(profiles[36], profiles[56]) and not np.array_equal(ongoing, added)
+    permitted, omitted = request_candidates(
+        panel.symbols, profiles[36][0], [False] * 6, {"D": {"notional": 0.5}}, 23.52
+    )
+    assert set(permitted) == {"D"} and len(omitted) == 5
 
 
 @pytest.mark.parametrize("interval", [1, 2, 3, 6])
