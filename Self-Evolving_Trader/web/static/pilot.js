@@ -11,7 +11,7 @@
   const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
   const side=q=>Number(q)>0?"多头":"空头";
   const query=new URLSearchParams(location.search);
-  const reviewViews=["feedback","target","entries","depth"];
+  const reviewViews=["feedback","target","entries","depth","capital"];
   const startTab=reviewViews.includes(query.get("section"))?query.get("section"):"feedback";
   let view=query.get("review")==="1"?startTab:"now",state=null,sequence=0,orders=[],fetched=0;
   const inReview=()=>reviewViews.includes(view);
@@ -409,6 +409,109 @@
     })));
     put("extra","在 "+history.complete+" 个可核验时点中，按事前深度中位数确定数量较小额原版的累计净额变化为 "+gain(test.net-base.net,5)+" USDT。合约和行情重复出现，各时点分别从 80 USDT 开始，金额合计仅用于研究。");
   }
+  let capitalEnv=1,capitalMode=3,capitalDay=null;
+  function figurePart(parent,name,fields,text){
+    const item=document.createElementNS("http://www.w3.org/2000/svg",name);
+    for(const [key,value] of Object.entries(fields))item.setAttribute(key,String(value));
+    if(text!==undefined)item.textContent=text;
+    parent.append(item);
+    return item;
+  }
+  function showCurve(root,series,selected,baseline){
+    const dayCount=selected.days;
+    const primary=[series.initial,...selected.balance.map(v=>v/series.scale)];
+    const control=[series.initial,...baseline.balance.map(v=>v/series.scale)];
+    const size=20*Math.ceil(Math.max(...primary,...control)/20);
+    const canvas=figurePart(root,"svg",{viewBox:"0 0 880 256",width:"100%",role:"img","aria-label":"所选账户与不暂停账户的每日已结算余额，初始 80 USDT"});
+    const x=i=>54+806*i/dayCount;
+    const y=n=>220-196*n/size;
+    for(let k=0;k<=4;k++){
+      const value=size*k/4;
+      figurePart(canvas,"line",{x1:54,x2:860,y1:y(value),y2:y(value),stroke:"var(--line)"});
+      figurePart(canvas,"text",{x:46,y:y(value)+4,"text-anchor":"end",fill:"var(--muted)","font-size":13},num(value,0));
+    }
+    for(const row of selected.years){
+      const yearStart=Math.max(0,Math.round((Date.UTC(row.year,0,1)/1000-28800-selected.start)/86400));
+      figurePart(canvas,"text",{x:x(yearStart),y:242,fill:"var(--muted)","font-size":14},row.year+" 年");
+    }
+    figurePart(canvas,"line",{x1:54,x2:860,y1:y(series.initial),y2:y(series.initial),stroke:"var(--muted)","stroke-dasharray":"3 5"});
+    for(const [line,color,width] of [[control,"#c48232",1.8],[primary,"var(--bar)",2.4]]){
+      const d=line.map((v,i)=>(i===0?"M":"L")+x(i).toFixed(2)+" "+y(v).toFixed(2)).join("");
+      figurePart(canvas,"path",{d,stroke:color,"stroke-width":width,fill:"none","stroke-linejoin":"round"});
+    }
+    const cursor=figurePart(canvas,"line",{y1:20,y2:221,stroke:"var(--ink)","stroke-width":1,"stroke-dasharray":"3 3"});
+    const point=figurePart(canvas,"circle",{r:4.5,fill:"var(--bar)",stroke:"var(--paper)","stroke-width":1.5});
+    const readout=make(root,"p",undefined,"notice");
+    const controls=make(root,"div",undefined,"choices");
+    const previous=make(controls,"button","前一天"),slider=make(controls,"input"),next=make(controls,"button","后一天");
+    previous.type="button";next.type="button";
+    slider.type="range";slider.min="1";slider.max=String(dayCount);slider.step="1";slider.style.flex="1 1 130px";
+    slider.setAttribute("aria-label","查看资金曲线的结算日");
+    const statuses={P:"按参考规则暂停",I:"空仓",G:"盈利未满 10 USDT",T:"净额达标",L:"当日无正收益"};
+    const move=position=>{
+      capitalDay=Math.max(1,Math.min(dayCount,Math.round(position)));
+      const i=capitalDay;
+      previous.disabled=i===1;next.disabled=i===dayCount;
+      slider.value=String(i);
+      cursor.setAttribute("x1",x(i));cursor.setAttribute("x2",x(i));
+      point.setAttribute("cx",x(i));point.setAttribute("cy",y(primary[i]));
+      const date=clock(selected.start+(i-1)*86400).slice(0,10);
+      readout.textContent=date+" · "+statuses[selected.status[i-1]]+" · 当天到账 "+gain(primary[i]-primary[i-1],4)+" · 余额 "+num(primary[i],4)+" · 不暂停余额 "+num(control[i],4)+" USDT";
+      slider.setAttribute("aria-valuetext",readout.textContent);
+    };
+    previous.addEventListener("click",()=>move(capitalDay-1));
+    next.addEventListener("click",()=>move(capitalDay+1));
+    slider.addEventListener("input",()=>move(Number(slider.value)));
+    canvas.addEventListener("pointerdown",event=>{
+      const box=canvas.getBoundingClientRect();
+      if(box.width>0)move(((event.clientX-box.left)*880/box.width-54)*dayCount/806);
+    });
+    const low=make(controls,"button","定位最低余额");
+    low.type="button";
+    low.addEventListener("click",()=>move(selected.balance.indexOf(Math.min(...selected.balance))+1));
+    move(capitalDay??dayCount);
+  }
+  function capital(){
+    heading("连续账户余额","北京时间逐日结算 · 初始 80 USDT · 不注入新本金","按自然年核对资金","");
+    const series=follow?.iteration?.capital;
+    if(!series){blankReport();return;}
+    const paths=series.profiles[capitalEnv].accounts;
+    const chosen=paths[capitalMode];
+    const panel=make(el("orders"),"div");
+    const choices=make(panel,"div",undefined,"choices");
+    const menu=(key,label,list,value,change)=>{
+      const pick=make(make(choices,"label",label),"select");
+      pick.id="capital-"+key;
+      list.forEach((name,i)=>pick.append(new Option(name,i)));
+      pick.value=String(value);
+      pick.addEventListener("change",()=>{change(Number(pick.value));capital();el(pick.id).focus({preventScroll:true});});
+    };
+    menu("env","执行条件",["常规","较高成本与延迟"],capitalEnv,v=>{capitalEnv=v;});
+    menu("version","资金曲线",series.labels,capitalMode,v=>{capitalMode=v;});
+    fact("期末余额",num(chosen.closing)+" USDT","初始 80 · 净收益 "+gain(chosen.net,2),tone(chosen.net));
+    fact("每小时净收益",gain(chosen.perHour,6),num(chosen.days*24,0)+" 小时 · 包含空仓",tone(chosen.perHour));
+    fact("最大回撤",percent(chosen.draw),"最低日终余额 "+num(chosen.bottom)+" USDT","negative");
+    fact("达标 "+chosen.hits+" 天","最长 "+chosen.streak+" 天","已结清 "+num(chosen.days,0)+" 天 · 每天目标 10");
+    put("notice","每次只用已结算余额。逐仓 2 倍，最多用参与资金的 60% 作保证金，名义仓位上限为其 1.2 倍。利润一半可复投。所有结果来自历史回放。");
+    const legend=make(panel,"div",undefined,"choices");
+    const name=make(legend,"strong","━ "+series.labels[capitalMode]);name.style.color="var(--bar)";
+    const contrast=make(legend,"strong","━ 不暂停");contrast.style.color="#b27426";
+    make(legend,"span","┄ 初始本金 · 单位为 USDT","note");
+    showCurve(panel,series,chosen,paths[0]);
+    const info=make(panel,"details");
+    make(info,"summary","查看参考规则与风险口径");
+    make(info,"p","参考账户每天单独用 80 USDT 观察原策略，损益不进入连续账户。保留完整一天的结果隔离期。双环境规则仅在过去 30 天和 90 天的累计净额在两种执行条件下都非正时暂停。压力参考只看较高成本与延迟的结果。");
+    make(info,"p","预热使用起点前的历史数据。未预热时，资料不足的日期继续按原版执行。每日损失达到参与资金的 5% 时发出退出要求，带日损上限的方案还在此基础上取 4 USDT 的较小值。实际成交可能继续亏损。回撤按分钟估算的可平仓净值计算，曲线显示每日到账后的余额。");
+    make(panel,"h3","同一初始资金与风险设置的历史对照");
+    table("primary",["方法","期末余额","每小时","最大回撤","最差日","暂停日数","达标天数","最长连续"],paths.map((r,i)=>({
+      selected:i===capitalMode,values:[series.labels[i],num(r.closing),signed(r.perHour,6),percent(r.draw),signed(r.worst),r.paused,r.hits,r.streak]
+    })));
+    put("mainFoot",capitalMode===0?"不暂停账户沿用原始信号和统一保护规则。":"另从 "+chosen.attempts+" 个相同月初启动并追踪到共同终点，所选方案有 "+chosen.improved+" 个起点优于不暂停账户。各起点有重叠，时薪差中位数 "+(chosen.medianChange===null?"—":gain(chosen.medianChange,6))+" USDT。");
+    table("more",["年份","天数","期初","期末","到账净额","手续费","资金费用","开仓","暂停","达标"],chosen.years.map(r=>({
+      values:[r.year,r.days,num(r.opening),num(r.closing),signed(r.net),num(r.fees),num(r.funding),r.trades,r.paused,r.hits]
+    })));
+    put("extra",clock(chosen.start).slice(0,10)+" 至 "+clock(chosen.start+(chosen.days-1)*86400).slice(0,10)+"。资金费用为负表示收到资金费。点击曲线或拖动滑块可查看每日结果。");
+  }
   function entries(){
     heading("入场经验复盘","六种选择 · 同一入场时点、市场与风险预算","事前记录与到期复核","");
     const item=follow?.iteration?.entries;
@@ -482,7 +585,7 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,quick,feedback,target,entries,depth,history:historical,sizes:leverage})[view]();
+    ({now:balances,ticket,quick,feedback,target,entries,depth,capital,history:historical,sizes:leverage})[view]();
     show("timeChoice",!inReview());
     show("export",!inReview()||!!follow);
     if(inReview()){
@@ -535,7 +638,7 @@
     put("result",(exceed?"实际仓位超过本轮意向，请先核对超额敞口。":"")+order.symbol+" · "+side(order.side)+" · 保护触发价 "+px(stop)+" · 触发价附近估计损失 "+num(estimate,5)+" USDT。尚未提交保护单。");
   }
   const reviewButton=document.querySelector('[data-section="feedback"]');
-  for(const [key,label] of [["depth","盘口模拟"],["entries","入场复盘"],["target","每日目标"]]){
+  for(const [key,label] of [["depth","盘口模拟"],["entries","入场复盘"],["target","每日目标"],["capital","连续资金"]]){
     const button=document.createElement("button");
     button.type="button";
     button.textContent=label;
