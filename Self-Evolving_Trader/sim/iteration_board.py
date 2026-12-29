@@ -154,6 +154,7 @@ def trials(base, asof):
         run = path.parent.parent
         require(all(digest(run / f) == h for f, h in result["sources"].items()), "本地模拟输入变化")
         receipt = read(run / f"books-{result['minutes']}.json")
+        opening = read(run / "books-0.json")["accounts"] if "books-0.json" in result["sources"] else {}
         if receipt["saved"] > asof or any(
             read(f)["received"] > asof for f in (path.parent / "receipts").glob("*.json")
         ):
@@ -174,7 +175,8 @@ def trials(base, asof):
                     "name": name,
                     "valid": r["valid"],
                     "changed": r["changed"],
-                    "trades": len(r.get("legs", {})),
+                    "trades": len(opening[name]["trades"]) if opening else len(r.get("legs", {})),
+                    "issue": None if r["valid"] else r.get("error", "待核实"),
                     "net": r["net"] if r["valid"] else None,
                     "rate": r["perHour"],
                     "increment": r["increment"],

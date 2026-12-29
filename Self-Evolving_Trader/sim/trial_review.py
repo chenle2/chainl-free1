@@ -86,10 +86,11 @@ def classes(accounts, original, completed):
     for names in groups.values():
         group = [accounts[k] for k in names]
         observed = group[0]
-        valid = all(w["valid"] for w in group) and accounts[original]["valid"]
+        valid = all(w["valid"] for w in group)
         if valid:
             require(all(abs(w["net"] - observed["net"]) < 1e-7 for w in group), "相同成交的账户收益不一致")
-        difference = observed["net"] - accounts[original]["net"] if valid else None
+        paired = valid and accounts[original]["valid"]
+        difference = observed["net"] - accounts[original]["net"] if paired else None
         changed = original not in names
         out.append(
             {
@@ -97,8 +98,8 @@ def classes(accounts, original, completed):
                 "changed": changed,
                 "net": observed["net"] if valid else None,
                 "increment": difference,
-                "matured": completed and valid,
-                "attributed": difference if completed and valid and changed else None,
+                "matured": completed and paired,
+                "attributed": difference if completed and paired and changed else None,
             }
         )
     return out
@@ -140,7 +141,18 @@ def case(folder, minutes, plan, available):
             row = split_leg(leg, opening["books"][coin], closing["books"][coin], receipts[coin])
             require(row == instruments.setdefault(coin, row), "相同目标成交变化")
     groups = classes(outcome["accounts"], spec["对照"][0], minutes == 60)
+    issues = [
+        {
+            "symbol": symbol,
+            "roundTripMs": row["received"] - row["opened"],
+            "ageMs": row["received"] - row["event"] if row.get("event") else None,
+            "error": row.get("error", "盘口未通过时效检查"),
+        }
+        for symbol, row in closing["books"].items()
+        if not row["timely"]
+    ]
     return {
+        "quoteIssues": issues,
         "paper": True,
         "source": digest(output),
         "start": outcome["start"],

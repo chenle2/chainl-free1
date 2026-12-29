@@ -18,6 +18,15 @@ def test_one_shared_action_only_contributes_once_after_maturity():
         classes(rows, "原版", True)
 
 
+def test_unpriced_control_does_not_hide_a_settled_comparison():
+    result = classes(
+        {"原版": {"valid": False, "net": None}, "分组": {"valid": True, "net": 0.0, "legs": {}}}, "原版", True
+    )
+    assert result[0]["net"] is None
+    assert result[1]["net"] == 0.0 and result[1]["increment"] is None
+    assert not any(r["matured"] for r in result)
+
+
 def test_early_explanation_is_reevaluated_at_target_time():
     sample = {
         "start": 50,
