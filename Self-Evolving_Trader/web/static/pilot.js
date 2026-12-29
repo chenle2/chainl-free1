@@ -11,7 +11,7 @@
   const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
   const side=q=>Number(q)>0?"多头":"空头";
   const query=new URLSearchParams(location.search);
-  const reviewViews=["feedback","target","entries"];
+  const reviewViews=["feedback","target","entries","depth"];
   const startTab=reviewViews.includes(query.get("section"))?query.get("section"):"feedback";
   let view=query.get("review")==="1"?startTab:"now",state=null,sequence=0,orders=[],fetched=0;
   const inReview=()=>reviewViews.includes(view);
@@ -307,9 +307,9 @@
     if(!data){blankReport();return;}
     const profile=data.profiles.find(p=>Object.entries(selectedTarget).every(([k,v])=>p[k]===v));
     const focus=data.examples.find(e=>e.env===selectedTarget.env);
-    fact("达标的 30 天窗口",num(data.passed,0)+" / "+num(data.windows,0),"全样本 · 重叠时段有相关性");
-    fact("最长连续达标",data.longest+" 天","全样本 · 已结清的窗口");
-    fact("模拟强平",num(data.liquidations,0)+" 次","全样本 · 每个窗口至多一次",data.liquidations?"negative":"");
+    fact("达标的 30 天窗口",num(data.passed,0)+" / "+num(data.windows,0),"固定 10.10 退出触发额 · 窗口重叠");
+    fact("最长连续达标",data.longest+" 天","10.10 触发额 · 已结清的窗口");
+    fact("模拟强平",num(data.liquidations,0)+" 个窗口","10.10 触发额 · 同一行情可能重复",data.liquidations?"negative":"");
     fact("比较起点",num(data.starts,0)+" 个","原始信号 · 主名单 · 逐日启动");
     put("notice","每个起点从 80 USDT 空仓重启。按北京时间结算，含空仓、手续费、资金费和滑点。维持保证金率采用压力假设。");
     const panel=make(el("orders"),"div");
@@ -325,6 +325,7 @@
     put("mainFoot","净额中位数对比各倍数都结清的 "+num(profile.rows[0].common,0)+" 个起点，包含零成交。其余收益与回撤统计采用各自结清的窗口。金额单位为 USDT。");
     const start=clock(focus.start).slice(0,10);
     const end=clock(focus.days.at(-1).start).slice(0,10);
+    drawCashOut(panel);
     const fixed=make(panel,"details");
     make(fixed,"summary","查看执行假设");
     make(fixed,"p","常规按每小时第 15 分钟入场，单侧手续费 5 个基点，保护延迟 1 分钟。压力情形改为第 18 分钟入场，手续费 7.5 个基点，增加 8 个基点滑点，保护延迟 3 分钟。达到当日退出条件后，按后续可成交价格和数量核算到账金额。");
@@ -340,6 +341,73 @@
       selected:d.reached,values:[clock(d.start).slice(5,10),signed(d.net),num(d.balance),gain(d.gross,2),num(d.fee,3),num(d.funding,3),d.entries,num(d.exposure),d.scene]
     })));
     put("extra","标记行达到当日目标。资金费用为负表示收到资金费。样例取自历史筛选，剔除结果仅用于分析来源。");
+  }
+  function drawCashOut(panel){
+    const data=follow.iteration.cashExit?.profiles.find(v=>v.env===selectedTarget.env);
+    if(!data)return;
+    const summary=make(panel,"details");
+    const best=Math.max(...data.rows.map(r=>r.example.streak));
+    make(summary,"summary","退出条件和复投对照 · 另一组历史样例最长连续达标 "+best+" 天");
+    make(summary,"p","固定 3 倍逐仓、60% 保证金预算、一半利润复投、5% 维持保证金率及 6% 止损。按同一执行环境比较 "+data.days+" 个自然日，每月从 80 USDT 开始。");
+    comparisonTable(summary,"cashOutTest","不同退出阈值下的实际到账表现");
+    table("cashOutTest",["触发净额","完整月份","净额合计","达标日","触发后不足","最差日","每小时"],data.rows.map(r=>({
+      values:[num(r.trigger),r.months,signed(r.net),r.reached,r.missed,signed(r.worst),signed(r.net/(24*data.days),6)]
+    })));
+    make(summary,"p","触发额由 10.10 调至 10.50 后，当日退出变化贡献 "+gain(data.direct,2)+" USDT，前期结算影响后续仓位贡献 "+gain(data.carried,2)+" USDT。");
+    make(summary,"h3","2026 年 3 月 16 日起的 30 天 · 重新分配本金");
+    comparisonTable(summary,"cashExclusion","剔除 PIPPIN 的对照结果");
+    table("cashExclusion",["触发净额","净收益","达标天数","最长连续","剔除后净额","剔除后达标","剔除后最长"],data.rows.map(r=>({
+      values:[num(r.trigger),signed(r.example.net),r.example.count,r.example.streak,signed(r.excluded.net),r.excluded.count,r.excluded.streak]
+    })));
+    make(summary,"p","剔除 PIPPIN 后从同样的 80 USDT 重新模拟。以上样例比下方逐日账本早一天启动。");
+  }
+  const depthNames={0:"小额原版",1:"固定目标",2:"深度 25% 分位",3:"深度中位数",6:"单笔上限 12",7:"单笔上限 24"};
+  let depthShare=1;
+  let depthSample=null;
+  function depth(){
+    heading("公开盘口模拟","独立观察 · 初始 80 USDT · 每次持有至多一小时","历史盘口回放 · 相同起点比较","");
+    const data=follow?.iteration?.depth;
+    if(!data){blankReport();return;}
+    const settled=data.forecast.filter(r=>r.rows.length);
+    const history=data.history.find(v=>v.share===depthShare);
+    const base=history.rows.find(r=>r.mode===0);
+    const test=history.rows.find(r=>r.mode===data.main);
+    const available=settled.find(r=>r.start===depthSample)||settled.at(-1);
+    fact("已复核观察",settled.length+" / "+data.forecast.length,"分开重启 · 北京时间");
+    fact("名义仓位上限","144 USDT","2 倍逐仓 · 最多使用 72 USDT 保证金");
+    fact("历史完整时点",history.complete+" / "+history.total,"共用相同的入场及到期报价");
+    fact("历史小额净额",gain(base.net,4),"首档参与率 "+num(history.share*100,0)+"% · USDT",tone(base.net));
+    put("notice","每个时点先记录计划，再核对首个同步报价。下表显示固定目标量账户的一小时首档结算。深度不足时保留缺口，分批退出另行核算。");
+    const panel=make(el("orders"),"div");
+    const choices=make(panel,"div",undefined,"choices");
+    const share=make(make(choices,"label","分批平仓 · 每次最多使用的首档数量"),"select");
+    share.id="depth-share";
+    share.append(new Option("100%","1"),new Option("20%","0.2"));
+    share.value=String(depthShare);
+    share.addEventListener("change",()=>{depthShare=Number(share.value);depth();el("depth-share").focus({preventScroll:true});});
+    if(available){
+      const sample=make(make(choices,"label","查看已复核时点"),"select");
+      sample.id="depth-sample";
+      for(const record of settled)sample.append(new Option(clock(record.start).slice(5,16),record.start));
+      sample.value=String(available.start);
+      sample.addEventListener("change",()=>{depthSample=Number(sample.value);depth();el("depth-sample").focus({preventScroll:true});});
+      make(panel,"h3",clock(available.start).slice(5,16)+" · 分批退出");
+      comparisonTable(panel,"actualDepth","同一时点不同入场数量的分批退出结果");
+      const sampleRows=available.rows.filter(r=>r.share===depthShare).sort((a,b)=>a.mode-b.mode);
+      table("actualDepth",["数量方案","成交","名义金额","占用保证金","追加等待（秒）","净收益","状态"],sampleRows.map(r=>({
+        selected:r.mode===data.main,values:[depthNames[r.mode],r.trades,num(r.nominal),num(r.margin),r.delay===null?"—":num(r.delay),signed(r.net,5),r.issue||"已结清"]
+      })));
+    }
+    make(panel,"h3","固定目标量 · 预先登记时间");
+    table("primary",["开始","状态","事前定价","入场标的","成交笔数","成交金额","首档净额"],data.forecast.map(r=>({
+      selected:r.start===available?.start,values:[clock(r.start).slice(5,16),r.status,r.ordersAt?clock(Math.floor(r.ordersAt/1000)).slice(11):"—",
+      r.selected===null?"—":r.selected.join(" / ")||"空仓",r.filled??"—",r.notional===undefined?"—":num(r.notional),signed(r.net,5)]
+    })));
+    put("mainFoot","逐仓维持保证金率按 5% 模拟。时间间隔中的收益不做估算，缺失时点显示为横线。");
+    table("more",["入场数量","成交笔数","成交名义金额","手续费","净收益","最差单次","需追加等待"],history.rows.map(r=>({
+      selected:r.mode===data.main,values:[depthNames[r.mode],r.trades,num(r.nominal),num(r.fee,4),signed(r.net,5),signed(r.worst,5),r.delayed+" 次"]
+    })));
+    put("extra","在 "+history.complete+" 个可核验时点中，按事前深度中位数确定数量较小额原版的累计净额变化为 "+gain(test.net-base.net,5)+" USDT。合约和行情重复出现，各时点分别从 80 USDT 开始，金额合计仅用于研究。");
   }
   function entries(){
     heading("入场经验复盘","六种选择 · 同一入场时点、市场与风险预算","事前记录与到期复核","");
@@ -414,7 +482,7 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,quick,feedback,target,entries,history:historical,sizes:leverage})[view]();
+    ({now:balances,ticket,quick,feedback,target,entries,depth,history:historical,sizes:leverage})[view]();
     show("timeChoice",!inReview());
     show("export",!inReview()||!!follow);
     if(inReview()){
@@ -467,7 +535,7 @@
     put("result",(exceed?"实际仓位超过本轮意向，请先核对超额敞口。":"")+order.symbol+" · "+side(order.side)+" · 保护触发价 "+px(stop)+" · 触发价附近估计损失 "+num(estimate,5)+" USDT。尚未提交保护单。");
   }
   const reviewButton=document.querySelector('[data-section="feedback"]');
-  for(const [key,label] of [["entries","入场复盘"],["target","每日目标"]]){
+  for(const [key,label] of [["depth","盘口模拟"],["entries","入场复盘"],["target","每日目标"]]){
     const button=document.createElement("button");
     button.type="button";
     button.textContent=label;
