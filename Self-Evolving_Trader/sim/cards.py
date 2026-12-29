@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 from . import config as C, data as D, llm
 from .card_features import features, similarity
+from .limit_experience import card_index
 from .prompt import delta_cvd_series, fmt_signed_vol, fmt_vol
 
 _cycle_locks = {cycle: threading.RLock() for cycle in C.CYCLES}
@@ -522,7 +523,12 @@ def select_cards(cards, around_time, market_context, limit):
         pool.sort(key=lambda c: similarity(query, features(c.get('market_context'))), reverse=True)
     pool.sort(key=lambda c: action_credit(c) is not None, reverse=True)
     wins, losses, _ = _split_win_loss(pool)
-    return wins[:limit] + losses[:limit]
+    ordinary = wins[:limit] + losses[:limit]
+    if limit <= 0:
+        return []
+    verified = card_index(pool, context, around_time)
+    chosen = [verified.pop(c.get("card_id"), c) for c in ordinary]
+    return chosen + list(verified.values())[:limit]
 
 
 def _indent(s: str) -> str:
@@ -543,6 +549,13 @@ def render_cards(chosen, context):
         d = c["decision"]
         res = c["result"]
         parts = [f"[例{i} {_credit_label(c)} 周期={c['cycle']}]"]
+        learned = c.get('entryEvidence')
+        if learned:
+            parts.append(
+                f"同侧限价复核，支持 {learned['support']} 次，反驳 {learned['opposed']} 次。"
+                f"仅在相同方向、周期与市场条件下参考{learned['method']}。"
+                "一档与两档分别按 2、4 个基点向成交方向调整，保护不变。对照收益不计入账户。"
+            )
         env = features(c.get('market_context'))
         if env:
             parts.append('当时环境: ' + ' '.join(f'{k}={round(v, 4) if isinstance(v, float) else v}' for k, v in env.items()))

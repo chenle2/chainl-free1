@@ -13,6 +13,7 @@ import pandas as pd
 
 from . import config as C
 from . import data as D
+from .limit_experience import replay_limit
 
 
 # ---------- 决策协议 ----------
@@ -509,6 +510,17 @@ class EpisodeRunner:
             action = (self.ep.net_R or 0.0) if i == len(self._reviews) - 1 else self._passive_R(after, bars)
             step['extra']['counterfactual'] = {
                 'action_R': action, 'hold_R': hold, 'delta_R': action - hold, 'bars': len(bars)}
+            if (after.pending and after.pending.kind == 'limit' and not before.pending
+                    and not before.position and not after.position):
+                expiry = len(bars)
+                for later, _, previous, updated in self._reviews[i + 1:]:
+                    if previous.pending == after.pending and previous.pending != updated.pending:
+                        expiry = min(expiry, later - offset)
+                        break
+                review = replay_limit(after.pending, bars, expiry, self.context.base_sec,
+                                      int(step['t']), self.costs, self.use_ticks)
+                if review is not None:
+                    step['extra']['counterfactual']['entryReview'] = review
             if after.pending and not before.pending and len(bars) > 1:
                 delayed = self._passive_R(after, bars[1:])
                 step['extra']['counterfactual'].update(delayed_R=delayed, timing_delta_R=action - delayed)
