@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from sim.delayed_book import evaluate_delay
 from sim.depth_budget import adapt_order_set, visible_samples
 from sim.margin_quote import enlarged_book, settle_exposure, sized_orders
 from sim.observed_top import first_snapshot
@@ -35,6 +36,52 @@ def market():
         "最低倍数": 5,
     }
     return order, terms, config, fees, params
+
+
+def test_timing_comparison_waits_for_first_shared_book_and_uses_same_end():
+    order, terms, steps, fees, _ = market()
+    start = 3600
+    tick = start * 1000
+    sizes = sized_orders([order], terms, [(2, 1.2)], 80, steps)
+    activity = [
+        ["X", tick + 1000, tick + 970, 2.5, 2.501, 999, 999],
+        ["X", tick + 61000, tick + 60980, 2.48, 2.481, 999, 999],
+        ["X", tick + 62000, tick + 61980, 2.5, 2.501, 999, 999],
+        ["X", tick + 121000, tick + 116000, 2.5, 2.501, 999, 999],
+        ["X", tick + 181000, tick + 180980, 2.501, 2.502, 999, 999],
+    ]
+    stamp, initial = first_snapshot(activity, ["X"], tick, 2500, 90000)
+    end = tick + 3600000
+    done, last = first_snapshot(
+        [["X", end + 1200, end + 950, 2.44, 2.441, 999, 999]], ["X"], end, 2500, 90000
+    )
+    orders = {
+        "at": start,
+        "published": tick - 100,
+        "selected": [order],
+        "variants": sizes,
+        "decisions": {"原版": {"X": True}},
+    }
+    book = {"received": stamp, "books": initial}
+    exit_book = {"received": done, "books": last}
+    prices = [[2.5, 2.51, 2.49, 2.5, 500, 500, 1250, 1250] for _ in range(60)]
+    marks = [[2.5, 2.51, 2.49, 2.5] for _ in range(60)]
+    funding = [(tick + 50000, 0.001, 2.5)]
+    limits = {"年龄": 2500, "净利润触发": 10.5, "采集秒数": 90}
+    preset = {"共同期限": 60, "杠杆": 2, "名义": [1.2], "延迟": [0, 1, 2, 3], "维护率": 0.05, "首档秒数": 60}
+    rows = evaluate_delay(
+        start, book, exit_book, activity, orders, {"X": (prices, marks, funding)}, fees, steps, limits, preset
+    )
+    original, missed, unknown, delayed = rows
+    assert original["valid"] and original["net"] > 0
+    assert missed["valid"] and missed["net"] == 0 and not missed["sameSize"]
+    assert not unknown["valid"] and unknown["increment"] is None
+    assert delayed["valid"] and delayed["sameSize"] and delayed["entryEffect"] > 0
+    assert delayed["hours"] == original["hours"] and delayed["perHour"] == pytest.approx(
+        delayed["net"] / original["hours"]
+    )
+    assert original["risk"]["funding"] < 0 and delayed["risk"]["funding"] == 0
+    assert delayed["increment"] == pytest.approx(delayed["net"] - original["net"])
 
 
 def test_depth_uses_past_quotes_and_rechecks_actual_liquidity_at_entry():
