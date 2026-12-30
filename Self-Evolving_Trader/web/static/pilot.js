@@ -364,8 +364,26 @@
   const depthNames={0:"小额原版",1:"固定目标",2:"深度 25% 分位",3:"深度中位数",6:"单笔上限 12",7:"单笔上限 24"};
   let depthShare=1;
   let depthSample=null;
+  function showObservation(panel,item){
+    if(!item)return;
+    make(panel,"h3","36-52 与 56-52 的事前信号");
+    comparisonTable(panel,"family-forecast","同一小时、同一盘口与相同仓位上限");
+    const effect=row=>row.changed===null?"—":row.changed?"有变化":"相同";
+    table("family-forecast",["入场时间","状态","整点前登记","权重差异 / 小时","本次目标","成交","56-52 净额","36-52 净额","净增量"],item.events.map(r=>({
+      selected:r.state==="已登记"||r.state==="观察中",values:[clock(r.start).slice(5,16),r.state,r.known===null?"—":clock(Math.floor(r.known/1000)).slice(11),r.hours===null?"—":r.different+" / "+r.hours,r.shares===null?"—":r.shares?"有变化":"相同",effect(r),signed(r.before,5),signed(r.after,5),signed(r.increment,5)]
+    })));
+    make(panel,"p","36-52 根据大户方向持续分歧调整目标，56-52 同时考虑增仓。两组按 2 倍逐仓、1.2 倍名义额度和 5% 维持保证金率模拟。相同成交的净增量为零。未登记或缺少报价的时点保留空值。","note");
+    const held=item.duration;
+    if(!held)return;
+    make(panel,"h3",clock(held.start).slice(5,16)+" · 同一笔开仓的不同退出时间");
+    comparisonTable(panel,"holding-outcomes","不追加仓位，按同一六小时区间比较");
+    table("holding-outcomes",["规则","成交重合","1 小时净额","3 小时净额","6 小时净额","6 小时相对 1 小时","每小时净增量"],held.rows.map(r=>({
+      selected:r.name==="原版",values:[r.name,r.repeat?"同"+r.repeat:"独立组合",signed(r.net[0],5),signed(r.net[1],5),signed(r.net[2],5),signed(r.change[2],5),signed(r.complete?r.change[2]/held.hours:null,5)]
+    })));
+    make(panel,"p","以 1 小时为原定退出时点。延长持仓期间不新增订单，提前退出后剩余时间按空仓计算。各列共用入场，三段收益不相加。","note");
+  }
   function depth(){
-    heading("公开盘口模拟","独立观察 · 初始 80 USDT · 每次持有至多一小时","历史盘口回放 · 相同起点比较","");
+    heading("公开盘口模拟","独立观察 · 初始 80 USDT · 主评价时点为一小时","历史盘口回放 · 相同起点比较","");
     const data=follow?.iteration?.depth;
     if(!data){blankReport();return;}
     const settled=data.forecast.filter(r=>r.rows.length);
@@ -398,6 +416,7 @@
         selected:r.mode===data.main,values:[depthNames[r.mode],r.trades,num(r.nominal),num(r.margin),r.delay===null?"—":num(r.delay),signed(r.net,5),r.issue||"已结清"]
       })));
     }
+    showObservation(panel,follow.iteration.observation);
     make(panel,"h3","固定目标量 · 预先登记时间");
     table("primary",["开始","状态","事前定价","入场标的","成交笔数","成交金额","首档净额"],data.forecast.map(r=>({
       selected:r.start===available?.start,values:[clock(r.start).slice(5,16),r.status,r.ordersAt?clock(Math.floor(r.ordersAt/1000)).slice(11):"—",
