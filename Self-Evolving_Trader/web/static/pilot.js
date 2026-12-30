@@ -506,6 +506,18 @@
     }
     move(capitalDay??dayCount);
   }
+  function showLatestDays(panel,data,env){
+    if(!data)return;
+    const [base,changed]=data.profiles[env].accounts;
+    const range=clock(data.from).slice(0,10)+" 至 "+clock(data.through-86400).slice(0,10);
+    make(panel,"h3",range+" · 独立五日回放");
+    make(panel,"p","固定 36-52 浮盈隔夜、复投 25% · "+(env?"高成本与延迟":"常规执行")+" · 从 80 USDT 重新开始。表中每日账目来自原版，最后一列比较限制止损后首次同向重开的方案。","note");
+    comparisonTable(panel,"five-day-ledger","最近完整回放逐日到账及同方向重开对照");
+    table("five-day-ledger",["日期","开仓","手续费","资金费","到账净额","净值变化","已结余额","当日风控","限制重开净额"],base.days.map((r,i)=>({
+      selected:r.hit,values:[clock(r.start).slice(5,10),r.orders,num(r.fees,4),signed(r.funding,4),signed(r.cash,4),signed(r.equity,4),num(r.balance,4),r.trigger===0?"—":r.trigger>0?"止盈":"日损",signed(changed.days[i].cash,4)]
+    })));
+    make(panel,"p","原版 120 小时净收益 "+gain(base.net,4)+" USDT，每小时 "+gain(base.rate,6)+"，双达标 "+base.hits+" 天。限制重开后有 "+changed.cuts+" 次缩量，五日净收益 "+gain(changed.net,4)+" USDT。四年同口径净增量 "+gain(changed.longNet-base.longNet,4)+" USDT，保留原版。","notice");
+  }
   function capital(){
     heading("连续账户余额","北京时间逐日结算 · 初始 80 USDT · 不注入新本金","按自然年核对资金","");
     const study=follow?.iteration;
@@ -549,6 +561,7 @@
     }
     make(info,"p","参考账户每天单独用 80 USDT 观察原策略，损益不进入连续账户。保留完整一天的结果隔离期。双环境规则仅在过去 30 天和 90 天的累计净额在两种执行条件下都非正时暂停。压力参考只看较高成本与延迟的结果。");
     make(info,"p","预热使用起点前的历史数据。未预热时，资料不足的日期继续按原版执行。每日损失达到参与资金的 5% 时发出退出要求，带日损上限的方案还在此基础上取 4 USDT 的较小值。实际成交可能继续亏损。回撤按分钟估算的可平仓净值计算，曲线显示每日到账后的余额。");
+    if(carry)showLatestDays(panel,study.recent,capitalEnv);
     make(panel,"h3","同一初始资金与风险设置的历史对照");
     table("primary",["方法","期末余额","每小时","最大回撤",carry?"最差净值日":"最差日","暂停日数",carry?"双达标天数":"达标天数","最长连续"],paths.map((r,i)=>({
       selected:i===capitalMode,values:[series.labels[i],num(r.closing),signed(r.perHour,6),percent(r.draw),signed(r.worst),r.paused,r.hits,r.streak]
