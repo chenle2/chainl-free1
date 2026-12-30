@@ -409,7 +409,7 @@
     })));
     put("extra","在 "+history.complete+" 个可核验时点中，按事前深度中位数确定数量较小额原版的累计净额变化为 "+gain(test.net-base.net,5)+" USDT。合约和行情重复出现，各时点分别从 80 USDT 开始，金额合计仅用于研究。");
   }
-  let capitalEnv=1,capitalMode=3,capitalDay=null;
+  let capitalEnv=1,capitalMode=null,capitalDay=null,capitalFamily=null;
   function figurePart(parent,name,fields,text){
     const item=document.createElementNS("http://www.w3.org/2000/svg",name);
     for(const [key,value] of Object.entries(fields))item.setAttribute(key,String(value));
@@ -418,11 +418,13 @@
     return item;
   }
   function showCurve(root,series,selected,baseline){
+    const carry=series.study===221;
+    const compared=carry?"当日平仓":"不暂停";
     const dayCount=selected.days;
     const primary=[series.initial,...selected.balance.map(v=>v/series.scale)];
     const control=[series.initial,...baseline.balance.map(v=>v/series.scale)];
     const size=20*Math.ceil(Math.max(...primary,...control)/20);
-    const canvas=figurePart(root,"svg",{viewBox:"0 0 880 256",width:"100%",role:"img","aria-label":"所选账户与不暂停账户的每日已结算余额，初始 80 USDT"});
+    const canvas=figurePart(root,"svg",{viewBox:"0 0 880 256",width:"100%",role:"img","aria-label":"所选账户与"+compared+"账户的每日已结算余额，初始 80 USDT"});
     const x=i=>54+806*i/dayCount;
     const y=n=>220-196*n/size;
     for(let k=0;k<=4;k++){
@@ -447,7 +449,7 @@
     previous.type="button";next.type="button";
     slider.type="range";slider.min="1";slider.max=String(dayCount);slider.step="1";slider.style.flex="1 1 130px";
     slider.setAttribute("aria-label","查看资金曲线的结算日");
-    const statuses={P:"按参考规则暂停",I:"空仓",G:"盈利未满 10 USDT",T:"净额达标",L:"当日无正收益"};
+    const statuses={P:"按参考规则暂停",I:"空仓",G:"到账盈利未满 10 USDT",T:carry?"到账与净值均达标":"净额达标",L:"到账无正收益",C:"仅到账达标",E:"仅净值达标"};
     const move=position=>{
       capitalDay=Math.max(1,Math.min(dayCount,Math.round(position)));
       const i=capitalDay;
@@ -456,7 +458,10 @@
       cursor.setAttribute("x1",x(i));cursor.setAttribute("x2",x(i));
       point.setAttribute("cx",x(i));point.setAttribute("cy",y(primary[i]));
       const date=clock(selected.start+(i-1)*86400).slice(0,10);
-      readout.textContent=date+" · "+statuses[selected.status[i-1]]+" · 当天到账 "+gain(primary[i]-primary[i-1],4)+" · 余额 "+num(primary[i],4)+" · 不暂停余额 "+num(control[i],4)+" USDT";
+      const cash=primary[i]-primary[i-1];
+      const floating=day=>(selected.floating?.[day]??0)/series.scale;
+      const pnl=carry?" · 净值变化 "+gain(cash+floating(i)-floating(i-1),4)+(Object.hasOwn(selected.floating,i)?" · 留仓过夜":""):"";
+      readout.textContent=date+" · "+statuses[selected.status[i-1]]+" · 当天到账 "+gain(cash,4)+pnl+" · 余额 "+num(primary[i],4)+" · "+compared+"余额 "+num(control[i],4)+" USDT";
       slider.setAttribute("aria-valuetext",readout.textContent);
     };
     previous.addEventListener("click",()=>move(capitalDay-1));
@@ -469,12 +474,26 @@
     const low=make(controls,"button","定位最低余额");
     low.type="button";
     low.addEventListener("click",()=>move(selected.balance.indexOf(Math.min(...selected.balance))+1));
+    if(carry){
+      const jump=make(controls,"button","定位最差净值日");
+      jump.type="button";
+      const delta=primary.slice(1).map((value,n)=>value-primary[n]+((selected.floating[n+1]??0)-(selected.floating[n]??0))/series.scale);
+      jump.addEventListener("click",()=>move(delta.indexOf(Math.min(...delta))+1));
+      const index=selected.status.indexOf("C");
+      if(index>=0){
+        const split=make(controls,"button","定位仅到账达标日");
+        split.type="button";split.addEventListener("click",()=>move(index+1));
+      }
+    }
     move(capitalDay??dayCount);
   }
   function capital(){
     heading("连续账户余额","北京时间逐日结算 · 初始 80 USDT · 不注入新本金","按自然年核对资金","");
-    const series=follow?.iteration?.capital;
+    const study=follow?.iteration;
+    const carry=Boolean(study?.carry)&&(capitalFamily??1)===1;
+    const series=carry?study?.carry:study?.capital;
     if(!series){blankReport();return;}
+    if(capitalMode===null||capitalMode>=series.labels.length)capitalMode=carry?1:3;
     const paths=series.profiles[capitalEnv].accounts;
     const chosen=paths[capitalMode];
     const panel=make(el("orders"),"div");
@@ -486,28 +505,38 @@
       pick.value=String(value);
       pick.addEventListener("change",()=>{change(Number(pick.value));capital();el(pick.id).focus({preventScroll:true});});
     };
+    if(study.carry&&study.capital)menu("family","策略对照",["56-52 · 暂停规则","36-52 · 持仓与复投"],Number(carry),v=>{capitalFamily=v;capitalMode=null;});
     menu("env","执行条件",["常规","较高成本与延迟"],capitalEnv,v=>{capitalEnv=v;});
     menu("version","资金曲线",series.labels,capitalMode,v=>{capitalMode=v;});
     fact("期末余额",num(chosen.closing)+" USDT","初始 80 · 净收益 "+gain(chosen.net,2),tone(chosen.net));
     fact("每小时净收益",gain(chosen.perHour,6),num(chosen.days*24,0)+" 小时 · 包含空仓",tone(chosen.perHour));
     fact("最大回撤",percent(chosen.draw),"最低日终余额 "+num(chosen.bottom)+" USDT","negative");
-    fact("达标 "+chosen.hits+" 天","最长 "+chosen.streak+" 天","已结清 "+num(chosen.days,0)+" 天 · 每天目标 10");
-    put("notice","每次只用已结算余额。逐仓 2 倍，最多用参与资金的 60% 作保证金，名义仓位上限为其 1.2 倍。利润一半可复投。所有结果来自历史回放。");
+    fact((carry?"双达标 ":"达标 ")+chosen.hits+" 天","最长 "+chosen.streak+" 天",carry?"完整自然月达标 "+chosen.passed+" / "+chosen.months:"已结清 "+num(chosen.days,0)+" 天 · 每天目标 10");
+    put("notice",carry?"历史回放 · 逐仓 2 倍。当天已结净额和可平仓净值增量均达到 10 USDT 才计双达标。到账达标 "+chosen.cashHits+" 天，其中 "+(chosen.cashHits-chosen.hits)+" 天净值增量未达标。隔夜 "+chosen.overnights+" 天。":"每次只用已结算余额。逐仓 2 倍，最多用参与资金的 60% 作保证金，名义仓位上限为其 1.2 倍。利润一半可复投。所有结果来自历史回放。");
     const legend=make(panel,"div",undefined,"choices");
     const name=make(legend,"strong","━ "+series.labels[capitalMode]);name.style.color="var(--bar)";
-    const contrast=make(legend,"strong","━ 不暂停");contrast.style.color="#b27426";
+    const contrast=make(legend,"strong","━ "+series.labels[0]);contrast.style.color="#b27426";
     make(legend,"span","┄ 初始本金 · 单位为 USDT","note");
     showCurve(panel,series,chosen,paths[0]);
+    if(carry){
+      const r=chosen.rolling;
+      make(panel,"p",r?"每次重新从 80 USDT 开始 · "+r.windows+" 个重叠的 30 天窗口中，"+r.complete+" 个完整结清，"+r.passed+" 个每天达标。最长连续 "+r.streak+" 天，单个窗口最多 "+r.hits+" 天达标，30 天净额中位数 "+gain(r.medianNet,4)+" USDT。":"本方案展示连续账户及月初重启对照。独立 30 天窗口仅列出已完成同口径复核的方案。","notice");
+    }
     const info=make(panel,"details");
     make(info,"summary","查看参考规则与风险口径");
+    if(carry){
+      make(info,"p","36-52 使用高成本参考账户过去 30 和 90 天的已到期结果。两段净额均非正时暂停。预留一天隔离期，先用起点前 120 天预热。参与资金为剩余本金加可复投的已结利润，新单名义额度上限为参与资金的 1.2 倍。转弱降仓只在 30 天非正、90 天盈利时改为 0.9 倍。");
+      make(info,"p","浮盈隔夜在北京时间 23:49 检查可平仓净值是否高于已结余额，仍须满足保护、次日准入与月末清仓规则。账户曲线按已结余额绘制，最大回撤按分钟可平仓净值测算。复投仅使用已落地的利润。");
+    }
     make(info,"p","参考账户每天单独用 80 USDT 观察原策略，损益不进入连续账户。保留完整一天的结果隔离期。双环境规则仅在过去 30 天和 90 天的累计净额在两种执行条件下都非正时暂停。压力参考只看较高成本与延迟的结果。");
     make(info,"p","预热使用起点前的历史数据。未预热时，资料不足的日期继续按原版执行。每日损失达到参与资金的 5% 时发出退出要求，带日损上限的方案还在此基础上取 4 USDT 的较小值。实际成交可能继续亏损。回撤按分钟估算的可平仓净值计算，曲线显示每日到账后的余额。");
     make(panel,"h3","同一初始资金与风险设置的历史对照");
-    table("primary",["方法","期末余额","每小时","最大回撤","最差日","暂停日数","达标天数","最长连续"],paths.map((r,i)=>({
+    table("primary",["方法","期末余额","每小时","最大回撤",carry?"最差净值日":"最差日","暂停日数",carry?"双达标天数":"达标天数","最长连续"],paths.map((r,i)=>({
       selected:i===capitalMode,values:[series.labels[i],num(r.closing),signed(r.perHour,6),percent(r.draw),signed(r.worst),r.paused,r.hits,r.streak]
     })));
     put("mainFoot",capitalMode===0?"不暂停账户沿用原始信号和统一保护规则。":"另从 "+chosen.attempts+" 个相同月初启动并追踪到共同终点，所选方案有 "+chosen.improved+" 个起点优于不暂停账户。各起点有重叠，时薪差中位数 "+(chosen.medianChange===null?"—":gain(chosen.medianChange,6))+" USDT。");
-    table("more",["年份","天数","期初","期末","到账净额","手续费","资金费用","开仓","暂停","达标"],chosen.years.map(r=>({
+    if(carry)put("mainFoot","最差到账日 "+gain(chosen.worstCash,2)+" USDT，最差净值日 "+gain(chosen.worst,2)+" USDT。"+(capitalMode===0?"同日平仓、复投 25% 为本组对照。":"从 "+chosen.attempts+" 个相同月初重启至同一终点，"+chosen.improved+" 个起点的每小时净收益高于当日平仓、复投 25% 的对照。"));
+    table("more",["年份","天数","期初","期末","到账净额","手续费","资金费用","开仓","暂停",carry?"双达标":"达标"],chosen.years.map(r=>({
       values:[r.year,r.days,num(r.opening),num(r.closing),signed(r.net),num(r.fees),num(r.funding),r.trades,r.paused,r.hits]
     })));
     put("extra",clock(chosen.start).slice(0,10)+" 至 "+clock(chosen.start+(chosen.days-1)*86400).slice(0,10)+"。资金费用为负表示收到资金费。点击曲线或拖动滑块可查看每日结果。");
