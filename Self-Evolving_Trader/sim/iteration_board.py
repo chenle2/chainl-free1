@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from statistics import median
 
-from . import capital_board, carry_board, observation_board, recent_board
+from . import capital_board, carry_board, catalog_board, observation_board, recent_board
 from .account_replay_board import cash_comparison, forward_panel, validate_replays
 from .goal_review import entries_panel, target_panel, validate_panels
 from .group_ledger import read
@@ -232,6 +232,7 @@ def snapshot(root, asof):
         "carry": carry_board.snapshot(path.parent, asof),
         "observation": observation_board.snapshot(root, path.parent, asof),
         "recent": recent_board.snapshot(path.parent, asof),
+        "catalog": catalog_board.snapshot(root.parent,path.parent,asof),
     }
     validate(serialized)
     return serialized
@@ -242,6 +243,7 @@ def validate(data):
     carry_board.validate(data.get("carry"))
     observation_board.validate(data.get("observation"))
     recent_board.validate(data.get("recent"))
+    catalog_board.validate(data.get("catalog"))
     validate_panels(data)
     validate_replays(data)
     require(data["paper"] is True and data["study"] == 146 and data["hours"] == 34896, "研究范围发生变化")

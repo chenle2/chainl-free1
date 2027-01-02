@@ -11,7 +11,7 @@
   const clock=t=>new Date((t+28800)*1000).toISOString().replace("T"," ").slice(0,19);
   const side=q=>Number(q)>0?"多头":"空头";
   const query=new URLSearchParams(location.search);
-  const reviewViews=["feedback","target","entries","depth","capital"];
+  const reviewViews=["feedback","target","entries","depth","capital","catalog"];
   const startTab=reviewViews.includes(query.get("section"))?query.get("section"):"feedback";
   let view=query.get("review")==="1"?startTab:"now",state=null,sequence=0,orders=[],fetched=0;
   const inReview=()=>reviewViews.includes(view);
@@ -622,6 +622,74 @@
     make(area,"p","80 USDT · 34,896 小时 · 每种规则 "+follow.costed[0].tests+" 组成本、名单及成交条件。按模拟盘两次往返校准成本，放大数量仅用于研究。");
     make(area,"h3","币安模拟盘已完成的交易");
   }
+  let chosenId=Number(query.get("candidate"))||3006,filterMode="all";
+  function catalog(){
+    heading("研究候选留档","初始 80 USDT · 2 倍逐仓 · 已扣交易费、滑点、价差和资金费","保留原因与复验结果","");
+    const source=follow?.iteration?.catalog;
+    if(!source){blankReport();return;}
+    const items=source.cases;
+    fact("已筛选配置",num(source.pool,0),"前段通过 "+source.prior+" 项");
+    fact("收益候选",String(source.count),"四组净收益均高于原版");
+    fact("七项风险均未恶化",String(source.passed),"四组核心回放同时通过");
+    fact("连续 30 天达标","0 项","已留档 · 仅供研究");
+    put("notice","留档用于后续研究。收益、风险和连续盈利分开判断，所有候选均未启用实盘。");
+    const root=make(el("orders"),"div");
+    const choices=make(root,"div",undefined,"choices");
+    const scope=make(make(choices,"label","筛选条件"),"select");
+    scope.id="candidate-filter";
+    for(const [value,label]of [["all","全部收益候选"],["risk","四组均增收且风险未恶化"],["open","重启时存在未结清"]])scope.append(new Option(label,value));
+    scope.value=filterMode;
+    const pool=items.filter(r=>filterMode==="all"||(filterMode==="risk"?r.risk===4:r.restarts[2]>0)).sort((a,b)=>b.risk-a.risk||b.results[1][0]-a.results[1][0]||a.id-b.id);
+    if(!pool.length){filterMode="all";catalog();return;}
+    const current=pool.find(r=>r.id===chosenId)??pool[0];
+    chosenId=current.id;
+    const pick=make(make(choices,"label","候选编号"),"select");
+    pick.id="candidate-id";
+    for(const r of pool)pick.append(new Option(String(r.id)+" · "+r.risk+"/4 组风险通过",String(r.id)));
+    pick.value=String(chosenId);
+    function change(select){
+      catalog();
+      const url=new URL(location.href);
+      url.searchParams.set("candidate",String(chosenId));
+      window.history.replaceState(null,"",url);
+      el(select).focus({preventScroll:true});
+    }
+    scope.addEventListener("change",()=>{filterMode=scope.value;change("candidate-filter");});
+    pick.addEventListener("change",()=>{chosenId=Number(pick.value);change("candidate-id");});
+    const [family,reinvest,share,take,stop,loss]=current.setup;
+    const [wins,n,failed,month,env,delta]=current.restarts;
+    make(root,"h3",current.id+" 号 · 保留原因");
+    make(root,"p",current.why);
+    make(root,"p","36-52"+(family<0?" · 不补充":" · 暂停日采用第 "+family+" 组，额度 "+num(share*100,0)+"%")+" · 复投 "+num(100*reinvest,1)+"% · 止盈触发 "+num(take,1)+" USDT · 保护距离 "+num(stop*100,0)+"% · 日损触发 "+num(loss*100,0)+"%","note");
+    make(root,"p","收益与七项风险同时通过 "+current.risk+"/4 组核心对照。替换名单与剔除高贡献币后合计通过 "+current.robust+"/16 组。月初重启有 "+wins+"/"+n+" 组增收，另有 "+failed+" 组未结清。","note");
+    make(root,"p","最弱重启为 "+month+" 的"+(env?"高成本":"常规")+"条件，相对原版 "+gain(delta,3)+" USDT。"+current.next,"notice");
+    const note=make(root,"details");
+    make(note,"summary","风险指标与试验范围");
+    make(note,"p","七项依次为最大回撤、最差净值日、最差 5% 日期平均收益、日损超额、日内最深浮亏、最低余额和最低逐仓余量。各项与相同起点的原版比较。");
+    make(note,"p","四年覆盖 2023-01-02 至 2026-12-24，后段从 2026-01-01 重新启动。2026 年已用于筛选。月初重启是 35 个起点与两种成本，彼此有时间重叠。双达标要求当天已结净额和可平仓净值变化均达到 10 USDT。");
+    table("primary",["历史对照","净收益","相对原版","每小时净额","最大回撤","最差净值日","最差 5% 均值","双达标天数","最长连续"],current.results.map((v,i)=>({
+      selected:false,values:[["四年常规","四年高成本","后段常规","后段高成本"][i],signed(v[0],2),signed(v[1],2),signed(v[0]/(24*(i<2?1453:358)),6),percent(v[2]),signed(v[3],3),signed(v[4],3),v[5],v[6]]
+    })));
+    put("mainFoot","2026-12-30 至 2027-01-01 从 80 USDT 另行重启。常规 "+gain(current.fresh[0],4)+"，高成本 "+gain(current.fresh[1],4)+" USDT。"+(current.changed?"已改变模拟成交。":"成交与原版相同，增量为零。"));
+    put("subheading","收益候选 · "+pool.length+" 项");
+    table("more",["编号","四年常规净额","四年高成本净额","风险通过","扩展通过","重启增收","最长连续"],pool.map(r=>({
+      selected:r.id===chosenId,values:[r.id,signed(r.results[0][0]),signed(r.results[1][0]),r.risk+" / 4",r.robust+" / 16",r.restarts[0]+" / "+r.restarts[1],r.longest+" 天"]
+    })));
+    const cells=el("more").tBodies[0].rows;
+    pool.forEach((r,i)=>{
+      const slot=cells[i].cells[0];slot.replaceChildren();
+      const button=make(slot,"button",String(r.id));
+      button.type="button";button.setAttribute("aria-label","查看候选 "+r.id);
+      button.addEventListener("click",()=>{chosenId=r.id;change("candidate-id");el("candidate-id").scrollIntoView({block:"center"});});
+    });
+    const special=source.exception;
+    const box=make(el("second"),"div");
+    box.dataset.caseDetail="risk";
+    make(box,"h3","专项留档 · 第 "+special.study+" 轮入场复核");
+    make(box,"p",special.why+" "+clock(special.when).slice(0,16)+" 的 "+special.n+" 条路径涉及同一次行情。");
+    make(box,"p",special.limit+" "+special.next,"note");
+    put("extra","研究记录 249 · 不加入资金分配。请选择上方编号查看配置及未通过的条件。");
+  }
   async function updateReview(){
     const id=++reviewEpoch;
     try{
@@ -646,7 +714,7 @@
     const history=state.history;
     choice("size",[...new Set(history.sizes.map(s=>s.size))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
     choice("margin",[...new Set(history.sizes.map(s=>s.leverage))].sort((a,b)=>a-b).map(n=>[n,n+" 倍"]),1);
-    ({now:balances,ticket,quick,feedback,target,entries,depth,capital,history:historical,sizes:leverage})[view]();
+    ({now:balances,ticket,quick,feedback,target,entries,depth,capital,catalog,history:historical,sizes:leverage})[view]();
     show("timeChoice",!inReview());
     show("export",!inReview()||!!follow);
     if(inReview()){
@@ -699,7 +767,7 @@
     put("result",(exceed?"实际仓位超过本轮意向，请先核对超额敞口。":"")+order.symbol+" · "+side(order.side)+" · 保护触发价 "+px(stop)+" · 触发价附近估计损失 "+num(estimate,5)+" USDT。尚未提交保护单。");
   }
   const reviewButton=document.querySelector('[data-section="feedback"]');
-  for(const [key,label] of [["depth","盘口模拟"],["entries","入场复盘"],["target","每日目标"],["capital","连续资金"]]){
+  for(const [key,label] of [["depth","盘口模拟"],["entries","入场复盘"],["target","每日目标"],["catalog","候选策略"],["capital","连续资金"]]){
     const button=document.createElement("button");
     button.type="button";
     button.textContent=label;
@@ -710,6 +778,7 @@
   document.querySelectorAll("[data-section]").forEach(b=>b.addEventListener("click",()=>{
     view=b.dataset.section;
     const url=new URL(location.href);
+    if(view!=="catalog")url.searchParams.delete("candidate");
     if(inReview()){
       url.searchParams.set("review","1");
       if(view==="feedback")url.searchParams.delete("section");
